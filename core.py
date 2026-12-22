@@ -1,0 +1,142 @@
+import json,re,random,csv,io
+R=json.load(open('recipes.json',encoding='utf8'))
+# regex ; uz ; ru ; grams per piece
+G='''свинин|бекон|прошутто|ветчин;cho‘chqa go‘shti;свинина
+курин\\w* печен|печен\\w* кур;tovuq jigari;куриная печень
+курин|куриц;tovuq go‘shti;курица
+индейк|индюш;kurka go‘shti;индейка
+телят|говя|стейк|фарш;mol go‘shti;говядина/телятина
+кролик;quyon go‘shti;кролик
+лосос|сёмг|семг|форел;losos/forel;лосось/форель
+тунец|тунц;tunes;тунец
+кревет|морепрод;krevetka;креветки
+хек|бел\\w+ рыб|треск|сибас|дорадо|тилапи;oq baliq;белая рыба
+яйц|яиц;tuxum;яйца;55
+греч\\w+ йогурт|йогурт;yogurt;йогурт
+творог|творож;tvorog;творог
+фет[аыу]|брынз;brinza (feta);фета
+крем-сыр|рикотт;krem pishloq;крем-сыр
+моцарел|чеддер|пармезан|халуми|твёрд\\w+ сыр|твердый сыр|буррат|сыр\\b|pishloq;qattiq pishloq;сыр
+молок;sut;молоко
+киноа;kinoa;киноа
+булгур;bulg‘ur;булгур
+греч(к|нев);grechka;гречка
+рис\\b|риса;guruch;рис
+овсян|хлопь;suli yormasi;овсянка
+пшен|кускус;tariq/kuskus;пшено/кускус
+макарон|паста\\b|орзо;makaron;макароны
+нут\\b|нута;no‘xat;нут
+фасол;loviya;фасоль
+чечевиц;yasmiq;чечевица
+тофу;tofu;тофу
+хумус;xumus;хумус
+авокадо;avokado;авокадо;150
+огур|огурец;bodring;огурец;100
+помидор|томат;pomidor;помидоры;100
+брокколи;brokkoli;брокколи
+цветн\\w+ капуст;gulkaram;цветная капуста
+капуст;karam;капуста
+шпинат;ismaloq;шпинат
+руккол|салат|зелен|зелён|романо|айсберг;salat bargi/ko‘kat;салат/зелень
+морков;sabzi;морковь;100
+свекл|буряк;lavlagi;свёкла;150
+картоф|картошк;kartoshka;картофель;100
+баклажан;baqlajon;баклажан;200
+цукини|кабач;qovoqcha;кабачок;200
+тыкв;qovoq;тыква
+перец болг|болгарск|сладк\\w+ перец;bulg‘or qalampiri;болгарский перец;150
+гриб|шампин;qo‘ziqorin;грибы
+лук;piyoz;лук;80
+чеснок|чесноч;sarimsoq;чеснок;4
+кукуруз;makkajo‘xori;кукуруза
+горош|эдамаме;no‘xatcha;горошек
+редис;rediska;редис;15
+банан;banan;банан;120
+яблок;olma;яблоко;150
+груш;nok;груша;150
+манго;mango;манго;250
+киви;kivi;киви;75
+клубник|малин|ягод|черник|вишн|шелковиц;rezavor mevalar;ягоды
+орех|миндал|фундук|пекан|кешью|фисташ;yong‘oq;орехи
+арахис;yeryong‘oq pastasi;арахис
+кунжут;kunjut;кунжут
+семен|семя|чиа;urug‘lar;семена
+оливк\\w* масл|масл;yog‘;масло
+мед\\b|мёд;asal;мёд
+соев\\w+ соус;soya sousi;соевый соус
+лаваш|пит[аы]|тортиль|хлеб;non/lavash;хлеб/лаваш;60'''
+G=[(l.split(';')+['50'])[:4] for l in G.split('\n')]
+NAME={g[1]:{'uz':g[1],'ru':g[2]} for g in G}
+def key(s):
+    s=s.lower()
+    for g in G:
+        if re.search(r'\b(?:'+g[0]+')',s): return g
+def grams(line,piece):
+    m=re.search(r'(\d+(?:[.,]\d+)?)\s*(?:[-–—]\s*\d+\s*)?(?:г|мл)\b',line)
+    if m: return float(m[1].replace(',','.'))
+    m=re.search(r'(\d+)\s*(?:шт|зубч)',line)
+    return float(m[1])*piece if m else 0
+for r in R:
+    r['items']={}
+    for line in r['ing']:
+        g=key(line)
+        if g: r['items'][g[1]]=r['items'].get(g[1],0)+(grams(line,float(g[3])) or (5 if 'л.' in line else 30))
+    txt=' '.join(r['ing']+[r['title']]).lower()
+    r['all']={g[1] for g in G if re.search(r'\b(?:'+g[0]+')',txt)}
+    t=r['title'].lower()
+    r['type']='b' if re.search('овсян|творож|йогурт|яичн|скрэмбл|скрембл|шакшук|фриттат',t) else 's' if 189<=r['page']<=208 or r['kcal']<250 else 'm'
+
+def target(goal,kg):   # formulas from pages 1-2 of the book
+    k={'lose':kg*28-500,'keep':kg*28,'gain':kg*32}[goal]
+    return max(1300,round(k))
+def cost(r,p): return sum(g*p.get(k,0)/1000 for k,g in r['items'].items())
+def priced(r,p): return all(k in p for k in r['items'])
+
+def plan(kcal,prices,budget=None,pantry=None,exclude=(),seed=None):
+    rnd=random.Random(seed)
+    pool=[r for r in R if not r['check'] and not r['all']&set(exclude)]
+    if budget: pool=[r for r in pool if priced(r,prices)]
+    by={t:[r for r in pool if r['type']==t] for t in 'bms'}
+    if len(by['b'])<3 or len(by['m'])<6: return None
+    slots='bmmsm' if kcal>2400 else 'bmms' if kcal>1700 else 'bmm'
+    def score(r):
+        s=rnd.random()
+        if pantry: s+=4*len(set(r['items'])&set(pantry))/max(1,len(r['items']))
+        return s
+    def week(cheap):
+        used={};days=[]
+        for d in range(7):
+            day=[]
+            for t in slots:
+                c=by[t] or by['m']
+                day.append(max(c,key=lambda r:score(r)-2*used.get(r['id'],0)-cheap*cost(r,prices)/20000))
+                used[day[-1]['id']]=used.get(day[-1]['id'],0)+1
+            f=min(1.6,max(.7,kcal/sum(r['kcal'] for r in day)))
+            days.append((day,round(f,2)))
+        return days
+    total=lambda w:sum(cost(r,prices)*f for d,f in w for r in d)
+    for cheap in (0,.3,1,3,10):
+        w=week(cheap)
+        if not budget or total(w)<=budget: return w,total(w)
+    return w,total(w)
+
+def shopping(w,pantry=()):
+    s={}
+    for d,f in w:
+        for r in d:
+            for k,g in r['items'].items():
+                if k not in pantry: s[k]=s.get(k,0)+g*f
+    return s
+def price_csv(p):
+    o=io.StringIO();c=csv.writer(o);c.writerow(['key','russian','price_per_kg'])
+    for g in G: c.writerow([g[1],g[2],p.get(g[1],'')])
+    return o.getvalue().encode('utf-8-sig')
+def read_csv(b):
+    t=b.decode('utf-8-sig');d=';' if ';' in t.split('\n')[0] else ','
+    return {x['key']:float(x['price_per_kg'].replace(' ','')) for x in csv.DictReader(io.StringIO(t),delimiter=d) if x['key'] in NAME and (x['price_per_kg'] or '').strip()}
+
+def watermark(path,uid):
+    from PIL import Image,ImageDraw;import io
+    im=Image.open(path).convert('RGB');d=ImageDraw.Draw(im,'RGBA')
+    for y in range(40,im.height,120): d.text((20+(y//120%2)*60,y),f'ID {uid}',fill=(255,255,255,70))
+    o=io.BytesIO();im.save(o,'JPEG',quality=85);return o.getvalue()

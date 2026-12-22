@@ -1,0 +1,16 @@
+# Launch plan
+**Product:** personal weekly menu (calories, budget, pantry, shopping list) from your recipes, in Telegram, UZ and RU.
+**Price (my suggestion, test it):** 29,000 so'm a week, 89,000 so'm a month. Free: 1 day of menu.
+
+1. Week 1: verify CHECK.txt, fill prices from Korzinka, run translate.py, proofread.
+2. Week 2: 10-20 testers (gym members are a good start). Ask what they cooked and what confused them.
+3. Weeks 3-4: launch with Instagram reels ("a week of meals for X so'm"), a QR code at the gym, trainer referral 20%.
+4. Month 2+: add Payme/Click automatic payment if manual approval becomes a burden.
+
+**Track:** free users → paid (aim 5%), renewals, most-opened recipes. Update prices weekly.
+**Before selling:** make sure you hold the rights to the recipe text and photos.
+
+# Setup
+Env: BOT_TOKEN, ADMIN_ID, CARD, DATABASE_URL (Neon; without it a local bot.db is used), optional WEEK_PRICE, MONTH_PRICE.
+`pip install -r requirements.txt && python bot.py`
+Prices: send /prices to the bot, fill price_per_kg (so'm), send the file back. Eggs etc. are per kg too.
