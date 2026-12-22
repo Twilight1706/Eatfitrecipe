@@ -22,4 +22,4 @@ async function mk(){const r=await(await api('plan',{method:'POST',body:JSON.stri
  if(r.status=='ok'||r.status=='over'){await load();tab='m';day=0;draw();if(r.status=='over')tg.showAlert(t().err.over)}else msg.textContent=t().err[r.status]}
 async function rec(id){const r=await api('recipe/'+id);if(!r.ok)return tg.showAlert(t().err.pay);const x=await r.json();const T=t();
  $(`<button onclick=draw()>←</button><h3>${x.t}</h3><b>${x.kcal} ${T.kcal}</b>${x.bju?` · 🥩${x.bju[0]} 🧈${x.bju[1]} 🍚${x.bju[2]}`:''}<div class=c><b>${T.ing}</b><br>${x.ing.map(i=>'• '+i).join('<br>')}</div><div class=c>${x.steps.replace(/\n/g,'<br>')}</div>`)}
-load()</script></body></html>
+if(!tg.initData)$('<p>Open this app from the bot in Telegram (📱 button or the menu button).</p>');else load().catch(e=>$('<p>Error: '+e+'</p>'))</script></body></html>

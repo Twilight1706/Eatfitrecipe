@@ -33,7 +33,7 @@ UZ={g[1].split()[0].split('/')[0]:g[1] for g in core.G}
 def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=a,callback_data=b) for a,b in r] for r in rows])
 def main(t):
     k=[[KeyboardButton(text=t[a]),KeyboardButton(text=t[b])] for a,b in (('menu','budget'),('prep','pantry'),('excl','weight'),('sub','more'))]
-    if BASE: k.append([KeyboardButton(text=t['app'],web_app=WebAppInfo(url=BASE+'/app'))])
+    if BASE: k.append([KeyboardButton(text=t['app'])])
     return ReplyKeyboardMarkup(resize_keyboard=True,keyboard=k)
 def parse_products(s):
     out=set()
@@ -50,13 +50,17 @@ async def start(m,bot:Bot):
     i=m.from_user.id;u=db.get(i);p=(m.text.split()+[''])[1]
     if not u and p.startswith('ref') and p[3:].isdigit() and int(p[3:])!=i: u['ref']=int(p[3:]);db.put(i,u)
     await m.answer('Tilni tanlang / Выберите язык',reply_markup=kb([[('O‘zbek','l:uz'),('Русский','l:ru')]]))
-    if BASE: await bot.set_chat_menu_button(i,MenuButtonWebApp(text='App',web_app=WebAppInfo(url=BASE+'/app')))
+    if BASE:
+        try: await bot.set_chat_menu_button(i,MenuButtonWebApp(text='App',web_app=WebAppInfo(url=BASE+'/app')))
+        except Exception as e: print('menu button error',e)
+    if u.get('kg'): await m.answer('👇',reply_markup=main(T[u.get('lang','ru')]))
 @dp.callback_query(F.data.startswith(('l:','g:')))
 async def pick(c):
     i=c.from_user.id;u=db.get(i);k,v=c.data.split(':')
     if k=='l': u['lang']=v;t=T[v];await c.message.answer(t['hi'],reply_markup=kb([[(t[g],'g:'+g) for g in ('lose','keep','gain')]]))
     else: u.update(goal=v,state='kg');await c.message.answer(T[u.get('lang','ru')]['kg'])
     db.put(i,u);await c.answer()
+    if k=='l' and u.get('kg'): await c.message.answer('👇',reply_markup=main(T[v]))
 
 async def send_menu(m,i,budget=None,pantry=None,prep=False):
     l=L(i);t=T[l];st,total=svc.build(i,budget,pantry,prep);u=db.get(i)
@@ -204,6 +208,9 @@ async def text(m,bot:Bot):
         if act=='menu': return await send_menu(m,i)
         if act=='prep': return await send_menu(m,i,prep=True)
         if act=='sub': return await subscribe(m,t,u)
+        if act=='app':
+            if not BASE: return await m.answer('BASE_URL is not set')
+            return await m.answer(t['app'],reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t['app'],web_app=WebAppInfo(url=BASE+'/app'))]]))
         if act=='more': return await m.answer(t['ref'].format(link=f"https://t.me/{(await bot.me()).username}?start=ref{i}"))
         return await m.answer(t[{'budget':'askb','pantry':'askp','excl':'aske','weight':'askw'}[act]])
     if st in('kg','weight'):
