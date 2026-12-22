@@ -1,16 +1,17 @@
 <!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>:root{--b:var(--tg-theme-bg-color,#fff);--t:var(--tg-theme-text-color,#111);--s:var(--tg-theme-secondary-bg-color,#f2f2f2);--a:var(--tg-theme-button-color,#2a9d4b)}
-body{margin:0;font:15px system-ui;background:var(--b);color:var(--t);padding:12px 12px 70px}.c{background:var(--s);border-radius:14px;padding:10px;margin:8px 0}
+*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#wm{position:fixed;inset:0;pointer-events:none;z-index:9;display:flex;flex-wrap:wrap;overflow:hidden;opacity:.07;transform:rotate(-20deg) scale(1.5)}#wm span{padding:18px 26px;font-weight:700}body{margin:0;font:15px system-ui;background:var(--b);color:var(--t);padding:12px 12px 70px}.c{background:var(--s);border-radius:14px;padding:10px;margin:8px 0}
 .row{display:flex;gap:6px;overflow:auto}.chip,button{border:0;border-radius:18px;padding:8px 14px;background:var(--s);color:var(--t);font:inherit}.on,.p{background:var(--a);color:#fff}
 img{width:100%;border-radius:12px}nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--s)}nav button{flex:1;border-radius:0;padding:14px}input{padding:10px;border-radius:10px;border:1px solid #8884;width:60%}h3{margin:6px 0}small{opacity:.7}</style></head><body>
-<div id=v></div><nav><button onclick="go('m')">📅</button><button onclick="go('s')">🛒</button><button onclick="go('p')">⚙️</button></nav>
+<div id=v></div><nav><button onclick="go('m')">📅</button><button onclick="go('s')">🛒</button><button onclick="go('p')">⚙️</button><button onclick="location.href='/'">🥕</button></nav>
 <script>
 const tg=Telegram.WebApp;tg.ready();tg.expand();let M,tab='m',day=0;
 const L={ru:{m:'Меню',kcal:'ккал',none:'Меню ещё не создано. Откройте вкладку ⚙️',bud:'Бюджет на неделю (сум)',prep:'Заготовки на неделю',go:'Создать меню',sub:'Подписка',left:'дней осталось',off:'Не активна — оплатите в чате бота',tot:'Итого',ing:'Ингредиенты',err:{noprice:'Цены не заполнены',none:'Не хватает рецептов',pay:'Нужна подписка',profile:'Сначала настройте профиль в боте',over:'Не уложились в бюджет, вот самый дешёвый вариант'}},
 uz:{m:'Menyu',kcal:'kkal',none:'Menyu hali yo‘q. ⚙️ bo‘limini oching',bud:'Haftalik byudjet (so‘m)',prep:'Haftalik tayyorlov',go:'Menyu yaratish',sub:'Obuna',left:'kun qoldi',off:'Faol emas — bot chatida to‘lang',tot:'Jami',ing:'Mahsulotlar',err:{noprice:'Narxlar kiritilmagan',none:'Retsept yetarli emas',pay:'Obuna kerak',profile:'Avval botda profilni to‘ldiring',over:'Byudjetga sig‘madi, eng arzon variant'}}};
 const api=(p,o={})=>fetch('/api/'+p,{...o,headers:{'X-Init':tg.initData,'Content-Type':'application/json'}});
 const $=h=>document.getElementById('v').innerHTML=h;const t=()=>L[M.lang]||L.ru;
-async function load(){M=await(await api('me')).json();draw()}
+async function load(){M=await(await api('me')).json();document.body.insertAdjacentHTML('beforeend','<div id=wm>'+('<span>ID '+M.uid+'</span>').repeat(120)+'</div>');draw()}
+for(const e of['copy','cut','contextmenu','dragstart'])document.addEventListener(e,x=>x.preventDefault());
 function go(x){tab=x;draw()}
 async function draw(){const T=t();
  if(tab=='m'){if(!M.week.length)return $(`<p>${T.none}</p>`);const d=M.week[day];

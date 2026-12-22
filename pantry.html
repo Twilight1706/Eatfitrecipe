@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Pantry → Recipes</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>:root{--g:#2a9d4b;--bg:#f6f8f6;--t:#1b2a1f;--m:#6b7a70}*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--t)}
+header{background:var(--g);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}header b{font-size:18px}
+.w{max-width:1000px;margin:auto;padding:12px}.box{background:#fff;border-radius:14px;padding:12px;margin:10px 0;box-shadow:0 1px 3px #0001}
+input,select{width:100%;padding:12px;border:1px solid #cfd8d2;border-radius:10px;font:inherit}select{width:auto}
+.chip{display:inline-block;margin:3px;padding:7px 12px;border-radius:18px;background:#eef3ef;cursor:pointer;border:1px solid transparent;user-select:none}.chip.on{background:var(--g);color:#fff}
+.chip.x{background:#fff;border-color:var(--g);color:var(--g)}button{border:0;border-radius:18px;padding:8px 14px;background:#eef3ef;font:inherit;cursor:pointer}button.p{background:var(--g);color:#fff}button.on{background:var(--t);color:#fff}
+#dd{position:relative}#sg{position:absolute;left:0;right:0;background:#fff;border-radius:10px;box-shadow:0 4px 12px #0003;z-index:5;max-height:260px;overflow:auto}#sg div{padding:10px 14px;cursor:pointer}#sg div:hover{background:#eef3ef}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.card{background:#fff;border-radius:14px;overflow:hidden;cursor:pointer;box-shadow:0 1px 3px #0001}.card img{width:100%;height:150px;object-fit:cover;background:#dde}
+.card div{padding:10px}.card h4{margin:0 0 6px;font-size:14px}small{color:var(--m)}.bar{height:6px;background:#e3e9e5;border-radius:3px;margin:6px 0}.bar i{display:block;height:100%;background:var(--g);border-radius:3px}
+.miss{color:#b4532a}#m{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:9}#m>div{background:#fff;border-radius:18px 18px 0 0;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:14px}#m img{width:100%;border-radius:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}summary{cursor:pointer;font-weight:600;padding:6px 0}</style></head><body>
+<header><b id=ti></b><button onclick="L=L=='ru'?'uz':'ru';D?draw():boot()">RU / UZ</button></header>
+<div class=w><div class=box><div id=dd><input id=q autocomplete=off><div id=sg hidden></div></div><div id=chosen style="margin-top:8px"></div><details open style="margin-top:6px"><summary id=cs></summary><div id=cats></div></details></div>
+<div class=box><div class=row id=tabs></div><div class=row style="margin-top:8px"><select id=kc onchange=draw()></select><label><input type=checkbox id=np onchange=draw() style="width:auto"> <span id=lp></span></label></div></div>
+<div id=res></div></div><div id=m onclick="if(event.target==this)this.style.display='none'"><div id=mb></div></div>
+<script>
+const tg=Telegram.WebApp;tg.ready();const INIT=tg.initData;let D,L=(navigator.language||'').startsWith('uz')?'uz':'ru',sel=new Set(['yog‘']),mode=0,STAPLE='yog‘';
+const X={ru:{ti:'🥕 Что у вас есть?',ph:'Добавьте продукт: курица, рис, яйца…',cs:'Все продукты',tabs:['Можно готовить сейчас','Не хватает 1','Не хватает до 3','Все блюда'],kc:'Любая калорийность',np:'Без свинины',have:'есть',of:'из',miss:'Не хватает',none:'Ничего не найдено. Добавьте больше продуктов.',start:'Выберите продукты, которые есть дома, и я покажу, что приготовить.',clear:'Очистить',oil:'масло — всегда есть',tgbtn:'Открыть рецепт в Telegram',land:'Этот сервис работает только по подписке. Откройте его в Telegram.',openbot:'Открыть бота',nosub:'Нужна активная подписка. Откройте бота и нажмите «⭐ Подписка».',more:'Готовить →',ok:'Есть',no:'Нужно купить',paywall:'Полный рецепт доступен по подписке в боте.',st:'Шаги'},
+uz:{ti:'🥕 Uyda nima bor?',ph:'Mahsulot qo‘shing: tovuq, guruch, tuxum…',cs:'Barcha mahsulotlar',tabs:['Hozir pishirish mumkin','1 ta yetmaydi','3 tagacha yetmaydi','Barcha taomlar'],kc:'Istalgan kaloriya',np:'Cho‘chqa go‘shtisiz',have:'bor',of:'/',miss:'Yetmaydi',none:'Hech narsa topilmadi. Ko‘proq mahsulot qo‘shing.',start:'Uyda bor mahsulotlarni tanlang, nima pishirishni ko‘rsatamiz.',clear:'Tozalash',oil:'yog‘ — doim bor',tgbtn:'Retseptni Telegramda ochish',land:'Bu xizmat faqat obuna bilan ishlaydi. Telegramda oching.',openbot:'Botni ochish',nosub:'Faol obuna kerak. Botni ochib «⭐ Obuna» tugmasini bosing.',more:'Pishirish →',ok:'Bor',no:'Sotib olish kerak',paywall:'To‘liq retsept botda obuna bilan ochiladi.',st:'Tayyorlash'}};
+const E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nm=k=>D.ing.find(i=>i.k==k)[L];const T=()=>X[L];
+function rank(){const maxk=+kc.value,real=[...sel].filter(k=>k!=STAPLE).length;
+ return D.rec.map(r=>{const h=r.items.filter(k=>sel.has(k)).length;return{...r,h,n:r.items.length,m:r.items.length-h}})
+ .filter(r=>(!maxk||r.kcal<=maxk)&&!(np.checked&&r.items.includes('cho‘chqa go‘shti'))&&(mode==3||(real>0&&r.h>0&&r.m<=[0,1,3][mode])))
+ .sort((a,b)=>a.m-b.m||b.h-a.h||a.kcal-b.kcal)}
+function draw(){const t=T();ti.textContent=t.ti;q.placeholder=t.ph;cs.textContent=t.cs;lp.textContent=t.np;
+ const kv=kc.value;kc.innerHTML=`<option value=0>${t.kc}</option>`+[400,500,600,700].map(v=>`<option value=${v}>≤ ${v} kcal</option>`).join('');kc.value=kv||0;
+ tabs.innerHTML=t.tabs.map((x,i)=>`<button class="${i==mode?'on':''}" onclick="mode=${i};draw()">${x}</button>`).join('');
+ sel$();cats.innerHTML=[['🥩'],['🥛'],['🌾'],['🥦'],['🧴']].map(([e])=>`<div>${e} ${D.ing.filter(i=>i.c==e).map(i=>chip(i)).join('')}</div>`).join('');
+ const real=[...sel].filter(k=>k!=STAPLE).length;
+ if(!real&&mode!=3){res.innerHTML=`<div class=box>${t.start}</div>`;return}
+ const R=rank().slice(0,60);res.innerHTML=R.length?`<div class=grid>${R.map(r=>`<div class=card onclick=open_(${r.id})><img loading=lazy src="/api/pimg/${r.id}?i=${encodeURIComponent(INIT)}"><div><h4>${E(r[L]||r.ru)}</h4><div class=bar><i style="width:${r.h/r.n*100}%"></i></div><small>${r.h} ${t.of} ${r.n} ${t.have} · ${r.kcal} kcal · 🥩 ${r.p} g</small>${r.m?`<br><small class=miss>${t.miss}: ${r.items.filter(k=>!sel.has(k)).map(nm).map(E).join(', ')}</small>`:''}</div></div>`).join('')}</div>`:`<div class=box>${t.none}</div>`}
+const chip=i=>`<span class="chip ${sel.has(i.k)?'on':''}" onclick="tog('${i.k}')">${E(i[L])}</span>`;
+function tog(k){sel.has(k)?sel.delete(k):sel.add(k);draw()}
+function sel$(){const t=T();chosen.innerHTML=[...sel].filter(k=>k!=STAPLE).map(k=>`<span class="chip x" onclick="tog('${k}')">${E(nm(k))} ✕</span>`).join('')+(sel.size>1?`<button onclick="sel=new Set(['${STAPLE}']);draw()">${t.clear}</button>`:'')+`<br><small>${t.oil}</small>`};
+q.oninput=()=>{const v=q.value.toLowerCase().trim();if(!v){sg.hidden=true;return}const m=D.ing.filter(i=>(i.ru+' '+i.uz).toLowerCase().includes(v)&&!sel.has(i.k)).slice(0,8);sg.innerHTML=m.map(i=>`<div onclick="tog('${i.k}');q.value='';sg.hidden=true">${E(i[L])}</div>`).join('');sg.hidden=!m.length};
+async function open_(id){const t=T(),r=D.rec.find(x=>x.id==id);let steps='';
+ let h=`<img src="/api/pimg/${id}?i=${encodeURIComponent(INIT)}"><h3>${E(r[L]||r.ru)}</h3><b>${r.kcal} kcal · 🥩 ${r.p} g</b><div style="margin:8px 0">${r.items.map(k=>`<span class="chip ${sel.has(k)?'on':'x'}">${sel.has(k)?'✓':'＋'} ${E(nm(k))}</span>`).join('')}</div>`;
+ if(tg.initData){const x=await fetch('/api/recipe/'+id,{headers:{'X-Init':tg.initData}});if(x.ok){const d=await x.json();h+=`<div class=box>${d.ing.map(i=>'• '+E(i)).join('<br>')}</div><div class=box>${E(d.steps).replace(/\n/g,'<br>')}</div>`}else h+=`<p>${t.paywall}</p>`}
+ else h+=`<p><a href="https://t.me/${D.uname}?start=r${id}"><button class=p>${t.tgbtn}</button></a></p>`;
+ mb.innerHTML=h;m.style.display='flex'}
+async function boot(){
+ const gate=async k=>{const t=T();let u='';if(k=='nosub')ti.textContent=t.ti;else{const i=await(await fetch('/api/info')).json();u=`<p><a href="https://t.me/${i.uname}"><button class=p>${t.openbot}</button></a></p>`}
+  document.querySelector('.w').innerHTML=`<div class=box><p>${t[k=='nosub'?'nosub':'land']}</p>${u}</div>`};
+ if(!INIT){ti.textContent=T().ti;return gate('land')}
+ const r=await fetch('/api/pantry',{headers:{'X-Init':INIT}});if(r.status==402)return gate('nosub');if(!r.ok)return gate('land');D=await r.json();document.querySelector('header').insertAdjacentHTML('beforeend','<a href="/app" style="color:#fff;text-decoration:none;font-size:20px">📅</a>');draw()}
+boot()
+</script></body></html>

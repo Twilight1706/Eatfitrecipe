@@ -150,3 +150,25 @@ def watermark(path,uid):
     im=Image.open(path).convert('RGB');d=ImageDraw.Draw(im,'RGBA')
     for y in range(40,im.height,120): d.text((20+(y//120%2)*60,y),f'ID {uid}',fill=(255,255,255,70))
     o=io.BytesIO();im.save(o,'JPEG',quality=85);return o.getvalue()
+
+def apply_uz(d):
+    for k,v in (d or {}).items():
+        if k.isdigit() and int(k)<=len(R): R[int(k)-1].update(v)
+def chart(wl,tg):
+    from PIL import Image,ImageDraw;import io
+    P=[w[1] for w in wl][-30:];W,H=640,320;im=Image.new('RGB',(W,H),'white');d=ImageDraw.Draw(im)
+    lo=min(P+[tg])-1;hi=max(P+[tg])+1
+    y=lambda v:H-30-(v-lo)/(hi-lo)*(H-60);x=lambda i:30+i*(W-60)/max(1,len(P)-1)
+    d.line([(30,y(tg)),(W-30,y(tg))],fill=(210,120,120),width=1);d.text((32,y(tg)-12),f'{tg:g}',fill=(210,120,120))
+    d.line([(x(i),y(v)) for i,v in enumerate(P)],fill=(40,150,80),width=3)
+    for i,v in enumerate(P): d.ellipse((x(i)-4,y(v)-4,x(i)+4,y(v)+4),fill=(40,150,80));d.text((x(i)-10,y(v)-18),f'{v:g}',fill='black')
+    o=io.BytesIO();im.save(o,'PNG');return o.getvalue()
+
+_th={}
+def thumb(rid):
+    if rid not in _th:
+        from PIL import Image,ImageDraw;import io
+        im=Image.open(f"food/{R[rid-1]['page']}.jpg").convert('RGB');im.thumbnail((360,360));d=ImageDraw.Draw(im,'RGBA')
+        for y in range(30,im.height,70): d.text((12+(y//70%2)*50,y),'MENU BOT · preview',fill=(255,255,255,110))
+        o=io.BytesIO();im.save(o,'JPEG',quality=72);_th[rid]=o.getvalue()
+    return _th[rid]
