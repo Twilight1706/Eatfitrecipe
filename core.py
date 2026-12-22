@@ -92,12 +92,13 @@ def target(goal,kg):   # formulas from pages 1-2 of the book
 def cost(r,p): return sum(g*p.get(k,0)/1000 for k,g in r['items'].items())
 def priced(r,p): return all(k in p for k in r['items'])
 
-def plan(kcal,prices,budget=None,pantry=None,exclude=(),seed=None):
+def plan(kcal,prices,budget=None,pantry=None,exclude=(),seed=None,prep=False):
     rnd=random.Random(seed)
     pool=[r for r in R if not r['check'] and not r['all']&set(exclude)]
     if budget: pool=[r for r in pool if priced(r,prices)]
     by={t:[r for r in pool if r['type']==t] for t in 'bms'}
     if len(by['b'])<3 or len(by['m'])<6: return None
+    if prep: by={t:rnd.sample(v,min(len(v),{'b':1,'m':2,'s':1}[t])) for t,v in by.items()}
     slots='bmmsm' if kcal>2400 else 'bmms' if kcal>1700 else 'bmm'
     def score(r):
         s=rnd.random()
@@ -128,9 +129,18 @@ def shopping(w,pantry=()):
                 if k not in pantry: s[k]=s.get(k,0)+g*f
     return s
 def price_csv(p):
+    p=p or {}
     o=io.StringIO();c=csv.writer(o);c.writerow(['key','russian','price_per_kg'])
     for g in G: c.writerow([g[1],g[2],p.get(g[1],'')])
     return o.getvalue().encode('utf-8-sig')
+def swap(rid,day,exclude=()):
+    r=R[rid-1];c=[x for x in R if not x['check'] and x['type']==r['type'] and x['id'] not in day and abs(x['kcal']-r['kcal'])<=120 and not x['all']&set(exclude)]
+    return random.choice(c)['id'] if c else rid
+SEC=[('🥩',{'cho‘chqa go‘shti','tovuq jigari','tovuq go‘shti','kurka go‘shti','mol go‘shti','quyon go‘shti','losos/forel','tunes','krevetka','oq baliq'}),
+('🥛',{'tuxum','yogurt','tvorog','brinza (feta)','qattiq pishloq','krem pishloq','sut'}),
+('🌾',{'kinoa','bulg‘ur','grechka','guruch','suli yormasi','tariq/kuskus','makaron','no‘xat','loviya','yasmiq','tofu','xumus','non/lavash'}),
+('🧴',{'yog‘','asal','soya sousi','kunjut','urug‘lar','yong‘oq','yeryong‘oq pastasi'})]
+def section(k): return next((e for e,s in SEC if k in s),'🥦')
 def read_csv(b):
     t=b.decode('utf-8-sig');d=';' if ';' in t.split('\n')[0] else ','
     return {x['key']:float(x['price_per_kg'].replace(' ','')) for x in csv.DictReader(io.StringIO(t),delimiter=d) if x['key'] in NAME and (x['price_per_kg'] or '').strip()}

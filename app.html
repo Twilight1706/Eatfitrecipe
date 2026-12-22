@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>:root{--b:var(--tg-theme-bg-color,#fff);--t:var(--tg-theme-text-color,#111);--s:var(--tg-theme-secondary-bg-color,#f2f2f2);--a:var(--tg-theme-button-color,#2a9d4b)}
+body{margin:0;font:15px system-ui;background:var(--b);color:var(--t);padding:12px 12px 70px}.c{background:var(--s);border-radius:14px;padding:10px;margin:8px 0}
+.row{display:flex;gap:6px;overflow:auto}.chip,button{border:0;border-radius:18px;padding:8px 14px;background:var(--s);color:var(--t);font:inherit}.on,.p{background:var(--a);color:#fff}
+img{width:100%;border-radius:12px}nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--s)}nav button{flex:1;border-radius:0;padding:14px}input{padding:10px;border-radius:10px;border:1px solid #8884;width:60%}h3{margin:6px 0}small{opacity:.7}</style></head><body>
+<div id=v></div><nav><button onclick="go('m')">📅</button><button onclick="go('s')">🛒</button><button onclick="go('p')">⚙️</button></nav>
+<script>
+const tg=Telegram.WebApp;tg.ready();tg.expand();let M,tab='m',day=0;
+const L={ru:{m:'Меню',kcal:'ккал',none:'Меню ещё не создано. Откройте вкладку ⚙️',bud:'Бюджет на неделю (сум)',prep:'Заготовки на неделю',go:'Создать меню',sub:'Подписка',left:'дней осталось',off:'Не активна — оплатите в чате бота',tot:'Итого',ing:'Ингредиенты',err:{noprice:'Цены не заполнены',none:'Не хватает рецептов',pay:'Нужна подписка',profile:'Сначала настройте профиль в боте',over:'Не уложились в бюджет, вот самый дешёвый вариант'}},
+uz:{m:'Menyu',kcal:'kkal',none:'Menyu hali yo‘q. ⚙️ bo‘limini oching',bud:'Haftalik byudjet (so‘m)',prep:'Haftalik tayyorlov',go:'Menyu yaratish',sub:'Obuna',left:'kun qoldi',off:'Faol emas — bot chatida to‘lang',tot:'Jami',ing:'Mahsulotlar',err:{noprice:'Narxlar kiritilmagan',none:'Retsept yetarli emas',pay:'Obuna kerak',profile:'Avval botda profilni to‘ldiring',over:'Byudjetga sig‘madi, eng arzon variant'}}};
+const api=(p,o={})=>fetch('/api/'+p,{...o,headers:{'X-Init':tg.initData,'Content-Type':'application/json'}});
+const $=h=>document.getElementById('v').innerHTML=h;const t=()=>L[M.lang]||L.ru;
+async function load(){M=await(await api('me')).json();draw()}
+function go(x){tab=x;draw()}
+async function draw(){const T=t();
+ if(tab=='m'){if(!M.week.length)return $(`<p>${T.none}</p>`);const d=M.week[day];
+  $(`<div class=row>${M.week.map((_,i)=>`<button class="chip ${i==day?'on':''}" onclick="day=${i};draw()">${i+1}</button>`).join('')}</div><h3>${d.kcal} ${T.kcal}</h3>`+d.meals.map(m=>`<div class=c onclick="rec(${m.id})"><img data-p=${m.id}><b>${m.t}</b><br><small>${m.kcal} ${T.kcal}</small></div>`).join(''));
+  document.querySelectorAll('img[data-p]').forEach(async i=>{const r=await api('photo/'+i.dataset.p);if(r.ok)i.src=URL.createObjectURL(await r.blob())})}
+ if(tab=='s'){const r=await(await api('shop')).json();$(Object.entries(r.g).map(([e,a])=>`<div class=c><h3>${e}</h3>${a.map(x=>`${x[0]} — ${x[1]} g${x[2]?' · ≈'+x[2].toLocaleString():''} <small>${x[3]}</small>`).join('<br>')}</div>`).join('')+`<h3>${T.tot}: ≈${Math.round(r.total).toLocaleString()}</h3>`)}
+ if(tab=='p')$(`<div class=c><h3>${T.sub}</h3>${M.active?M.days+' '+T.left:T.off}</div><div class=c><input id=bud type=number placeholder="${T.bud}"><br><br><label><input type=checkbox id=prep style="width:auto"> ${T.prep}</label><br><br><button class=p onclick=mk()>${T.go}</button><p id=msg></p></div>`)}
+async function mk(){const r=await(await api('plan',{method:'POST',body:JSON.stringify({budget:bud.value,prep:prep.checked})})).json();
+ if(r.status=='ok'||r.status=='over'){await load();tab='m';day=0;draw();if(r.status=='over')tg.showAlert(t().err.over)}else msg.textContent=t().err[r.status]}
+async function rec(id){const r=await api('recipe/'+id);if(!r.ok)return tg.showAlert(t().err.pay);const x=await r.json();const T=t();
+ $(`<button onclick=draw()>←</button><h3>${x.t}</h3><b>${x.kcal} ${T.kcal}</b>${x.bju?` · 🥩${x.bju[0]} 🧈${x.bju[1]} 🍚${x.bju[2]}`:''}<div class=c><b>${T.ing}</b><br>${x.ing.map(i=>'• '+i).join('<br>')}</div><div class=c>${x.steps.replace(/\n/g,'<br>')}</div>`)}
+load()</script></body></html>

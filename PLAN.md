@@ -14,3 +14,8 @@
 Env: BOT_TOKEN, ADMIN_ID, CARD, DATABASE_URL (Neon; without it a local bot.db is used), optional WEEK_PRICE, MONTH_PRICE.
 `pip install -r requirements.txt && python bot.py`
 Prices: send /prices to the bot, fill price_per_kg (so'm), send the file back. Eggs etc. are per kg too.
+
+# v3 settings
+BASE_URL = your Render link (https://xxx.onrender.com) turns on the Mini App.
+PROVIDER_TOKEN = optional, from BotFather → Payments (Payme/Click) for automatic payment. Empty = screenshot approval.
+Prices: /prices gives a template. Fill one file per store, rename it to the store (korzinka.csv, makro.csv), send it to the bot. The cheapest store wins per product.

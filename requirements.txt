@@ -1,3 +1,4 @@
 aiogram>=3.10
+aiohttp
 psycopg[binary]
 pillow
