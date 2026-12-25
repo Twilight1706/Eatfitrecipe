@@ -1,23 +1,48 @@
-import json,os,urllib.request,urllib.error,db,core
+import json,os,re,urllib.request,urllib.error,db,core
+LAST_ERR='';_model=None
+def _key(): return os.environ.get('GEMINI_API_KEY','')
+def list_models():
+    j=json.load(urllib.request.urlopen(f"https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key={_key()}",timeout=30))
+    return [m['name'].split('/')[-1] for m in j.get('models',[]) if 'generateContent' in m.get('supportedGenerationMethods',[])]
+def pick(ms):
+    def score(n):
+        s=10 if 'flash' in n else 0
+        if any(x in n for x in('lite','image','tts','live','audio','embedding','thinking','exp','vision','robotics','computer','gemma')): s-=20
+        v=re.findall(r'\d+(?:\.\d+)?',n);return s+(float(v[0]) if v else 0)+(0.5 if 'latest' in n else 0)
+    return max(ms,key=score) if ms else None
 def call(ask,pace=6):
+    global _model,LAST_ERR
     import time
-    if os.getenv('GEMINI_API_KEY'):   # free option
-        m=os.getenv('GEMINI_MODEL','gemini-2.5-flash')
-        q=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={os.environ['GEMINI_API_KEY']}",json.dumps({'contents':[{'parts':[{'text':ask}]}],'generationConfig':{'responseMimeType':'application/json'}}).encode(),{'content-type':'application/json'})
-        for n in range(4):
-            try: j=json.load(urllib.request.urlopen(q,timeout=90));time.sleep(pace);return j['candidates'][0]['content']['parts'][0]['text']
+    if _key():   # free option: Google Gemini
+        for attempt in range(5):
+            m=_model or os.getenv('GEMINI_MODEL') or 'gemini-2.5-flash'
+            q=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={_key()}",json.dumps({'contents':[{'parts':[{'text':ask}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':8192}}).encode(),{'content-type':'application/json'})
+            try:
+                j=json.load(urllib.request.urlopen(q,timeout=90))
+                try: txt=j['candidates'][0]['content']['parts'][0]['text']
+                except (KeyError,IndexError): LAST_ERR='Gemini returned no text: '+json.dumps(j)[:300];raise RuntimeError(LAST_ERR)
+                _model=m;LAST_ERR='';time.sleep(pace);return txt
             except urllib.error.HTTPError as e:
-                if e.code!=429: raise
-                time.sleep(30)
-        raise RuntimeError('rate limit')
+                body=e.read().decode('utf8','ignore')[:300].replace('\n',' ');LAST_ERR=f'Gemini HTTP {e.code} (model {m}): {body}'
+                if e.code==429: time.sleep(30);continue
+                if e.code in(400,404) and attempt<3:   # model name may be outdated: ask Google which models this key can use
+                    try:
+                        nm=pick(list_models())
+                        if nm and nm!=m: _model=nm;continue
+                    except Exception as e2: LAST_ERR+=f' | model list failed: {e2!r}'[:200]
+                print('TRANSLATE ERROR',LAST_ERR,flush=True);raise RuntimeError(LAST_ERR)
+        raise RuntimeError(LAST_ERR or 'rate limit')
     q=urllib.request.Request('https://api.anthropic.com/v1/messages',json.dumps({'model':os.getenv('TRANSLATE_MODEL','claude-haiku-5-5'),'max_tokens':3000,'messages':[{'role':'user','content':ask}]}).encode(),
       {'x-api-key':os.environ['ANTHROPIC_API_KEY'],'anthropic-version':'2023-06-01','content-type':'application/json'})
-    return ''.join(b.get('text','') for b in json.load(urllib.request.urlopen(q,timeout=90))['content'])
+    try: return ''.join(b.get('text','') for b in json.load(urllib.request.urlopen(q,timeout=90))['content'])
+    except Exception as e: LAST_ERR='Anthropic: '+repr(e)[:300];print('TRANSLATE ERROR',LAST_ERR,flush=True);raise
 def one(r,pace=6):
     ask=('Translate this Russian recipe into natural, correct Uzbek (Latin script, as used in Uzbekistan). The Russian text came from OCR: fix obvious typos (for example a "3" that should be "с"). Keep every number, unit and quantity exactly. Use common Uzbek food words. Reply with JSON only: {"title_ru":"the title with OCR typos fixed","title_uz":"","ing_uz":["one string per ingredient"],"steps_uz":"numbered steps separated by newlines"}\n'
          +json.dumps({k:r[k] for k in('title','ing','steps')},ensure_ascii=False))
     a=call(ask,pace)
-    d=json.loads(a[a.find('{'):a.rfind('}')+1]);assert d['title_ru'] and d['steps_uz'] and d['ing_uz'] and d['title_uz'];return d
+    d=json.loads(a[a.find('{'):a.rfind('}')+1]);assert d.get('steps_uz') and d.get('ing_uz') and d.get('title_uz'),'incomplete translation: '+str(list(d))
+    if not d.get('title_ru'): d.pop('title_ru',None)
+    return d
 def run():
     d=db.get(-4);bad=0
     for r in core.R:
@@ -49,3 +74,16 @@ def titles():
         s=db.get(-4)
         for k,v in d.items(): s.setdefault(k,{})['title_uz']=v
         db.put(-4,s);core.apply_uz({k:{'title_uz':v} for k,v in d.items()})
+
+def diagnose():
+    k=_key();a=os.environ.get('ANTHROPIC_API_KEY','')
+    if not k and not a: return 'No GEMINI_API_KEY or ANTHROPIC_API_KEY is visible to the running bot. Add it in Render > Environment (exact name, no spaces) and wait until the service shows Live again.'
+    out=[f"Key found: {'Gemini' if k else 'Anthropic'} (ends …{(k or a)[-4:]})"]
+    try:
+        d=one(core.R[25],pace=0);out.append(f"Test OK with model {_model or os.getenv('GEMINI_MODEL') or 'default'}. Sample title: {d['title_uz']}")
+    except Exception as e: out.append('FAILED: '+(LAST_ERR or repr(e))[:600])
+    if k:
+        try: out.append('Models your key can use: '+', '.join(list_models()[:10]))
+        except Exception as e: out.append('Could not list models: '+repr(e)[:200])
+    out.append(f"Recipes translated so far: {sum(1 for r in core.R if r.get('steps_uz'))}/{len(core.R)}")
+    return '\n'.join(out)

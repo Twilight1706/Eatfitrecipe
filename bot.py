@@ -151,7 +151,10 @@ async def show_recipe(m,i,rid):
     n['n']+=1;u['views']=n;db.put(i,u)
     r=core.R[rid-1]
     if l=='uz' and not r.get('steps_uz') and trans.available():
-        await m.bot.send_chat_action(m.chat.id,'typing');await asyncio.get_running_loop().run_in_executor(None,trans.ensure,r)
+        await m.bot.send_chat_action(m.chat.id,'typing')
+        if not await asyncio.get_running_loop().run_in_executor(None,trans.ensure,r):
+            z=db.get(-7)
+            if time.time()-z.get('t',0)>3600: db.put(-7,{'t':time.time()});await m.bot.send_message(ADMIN,'⚠️ Uzbek translation failed: '+(trans.LAST_ERR or 'unknown error')[:500]+'\nSend /testtranslate for details.',parse_mode=None)
     b=r['bju'] or ['?']*3;uz=l=='uz' and r.get('steps_uz')
     note=tx(l,'per100') if r.get('per100') else (tx(l,'serv',g=r['serv_g']) if r.get('serv_g') else '')
     cap=f"<b>{html.escape(title(r,l))}</b>\n🔥 {r['kcal']} kcal"+(f" ({note})" if note else '')+f" · 🥩 {b[0]} g · 🧈 {b[1]} g · 🍚 {b[2]} g"+(('\n'+tx(l,'adapted')) if r.get('adapted') else '')
@@ -319,7 +322,7 @@ async def decide(c,bot:Bot):
     await bot.send_message(i,tx(L(db.get(i)),a));await c.answer()
 
 # ---- admin
-def adm(): return kb([[('📊 Stats','adm:stats'),('💶 Revenue','adm:revenue')],[('👥 Users','adm:users'),('🔎 Search','adm:search')],[('📣 Broadcast all','adm:bc_all'),('📣 Subscribers','adm:bc_sub')],[('🏪 Stores','adm:stores'),('⭐ Top recipes','adm:top')],[('💲 Paste prices','adm:prices'),('⏳ Pending receipts','adm:pending')],[('🌐 Translate all recipes (AI)','adm:trans')]])
+def adm(): return kb([[('📊 Stats','adm:stats'),('💶 Revenue','adm:revenue')],[('👥 Users','adm:users'),('🔎 Search','adm:search')],[('📣 Broadcast all','adm:bc_all'),('📣 Subscribers','adm:bc_sub')],[('🏪 Stores','adm:stores'),('⭐ Top recipes','adm:top')],[('💲 Paste prices','adm:prices'),('⏳ Pending receipts','adm:pending')],[('🧪 Test translation','adm:ttest')],[('🌐 Translate all recipes (AI)','adm:trans')]])
 def ucard(i):
     u=db.get(i);d=int((u.get('until',0)-time.time())/86400)+1
     return (f"{u.get('name','?')} · {i}\n{u.get('lang','?')} · {'ACTIVE '+str(d)+' days' if active(u) else 'not active'} · paid {u.get('paid',0):,}",
@@ -348,6 +351,8 @@ async def admcb(c):
     elif k=='pending':
         P=db.get(-6);rows=[(n,x) for n,x in P.items() if x.get('rec')]
         s='\n'.join(f"{db.get(int(n)).get('name','?')} · {n} · {x['amt']:,} · waiting {int((time.time()-x['rec'])/60)} min" for n,x in rows) or 'No receipts waiting.'
+    elif k=='ttest':
+        await c.message.answer('Testing…');s=await asyncio.get_running_loop().run_in_executor(None,trans.diagnose);await c.message.answer(s,parse_mode=None);return
     elif k=='trans':
         if not (os.getenv('GEMINI_API_KEY') or os.getenv('ANTHROPIC_API_KEY')): s='Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY in Render > Environment first.'
         else: asyncio.create_task(run_trans(c.bot));s='Translation started (Gemini free: about 30-40 minutes; it keeps going if limits slow it down). I will message you when it finishes.'
@@ -378,6 +383,9 @@ async def upload(m,bot:Bot):
         s[os.path.splitext(m.document.file_name)[0]]=p;db.put(0,s);await m.answer(f'OK {m.document.file_name}: {len(p)}/{len(core.G)}')
     except Exception as e: await m.answer(f'CSV error: {e}')
 
+@dp.message(Command('testtranslate'),F.from_user.id==ADMIN)
+async def testtranslate(m):
+    await m.answer('Testing…');await m.answer(await asyncio.get_running_loop().run_in_executor(None,trans.diagnose),parse_mode=None)
 @dp.message(Command('setprices'),F.from_user.id==ADMIN)
 async def setprices(m):
     a=db.get(ADMIN);a['state']='prices_in';db.put(ADMIN,a)

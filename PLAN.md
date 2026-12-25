@@ -41,3 +41,6 @@ Added 57 recipes (smoothies, sauces, granola, creams, ice cream, sorbets). See H
 - Uzbek recipe text is translated automatically the first time an Uzbek user opens a recipe (needs GEMINI_API_KEY or ANTHROPIC_API_KEY in Render); results are stored in the database. Titles are translated in the background at startup.
 - Prices: /admin > Paste prices. Fill the list from the Korzinka Go app or site and send it back as one message.
 - Card payments: users get an exact amount (e.g. 29,042), duplicate receipt images are rejected, /admin > Pending receipts, reminder after 3 hours.
+
+# Translation troubleshooting
+Send /testtranslate to the bot (admin only) or /admin > Test translation. It reports whether the key is visible, which Gemini model works, and the exact error if not. The bot now finds a working Gemini model by itself if the default name is outdated.
