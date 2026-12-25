@@ -1,4 +1,4 @@
-import hmac,hashlib,json,time,svc,core,db
+import hmac,hashlib,json,time,asyncio,svc,core,db,trans
 from urllib.parse import parse_qsl
 from aiohttp import web
 @web.middleware
@@ -16,14 +16,23 @@ def make(token):
     async def me(r):
         i=uid(r);u=db.get(i);l=u.get('lang','ru');a=svc.active(u)
         wk=[{'kcal':round(sum(core.R[x-1]['kcal'] for x in ids)*f),'meals':[{'id':x,'t':((core.R[x-1].get('title_uz') if l=='uz' else core.R[x-1].get('title_ru')) or core.R[x-1]['title']),'kcal':round(core.R[x-1]['kcal']*f)} for x in ids]} for ids,f in u.get('week',[])]
-        return web.json_response({'lang':l,'active':a,'days':max(0,int((u.get('until',0)-time.time())/86400)+1) if a else 0,'trial':bool(u.get('trial')),'week':wk,'kcal':svc.kcal(u) if u.get('kg') and u.get('goal') else None,'uid':i})
-    async def recipe(r):
-        i=uid(r);u=db.get(i);n=int(r.match_info['id'])
+        return web.json_response({'lang':l,'active':a,'days':max(0,int((u.get('until',0)-time.time())/86400)+1) if a else 0,'trial':bool(u.get('trial')),'week':wk,'kcal':svc.kcal(u) if u.get('kg') and u.get('goal') else None,'uid':i,'today':svc.day_idx(u) if u.get('week') else 0,'prof':{k:u.get(k) for k in('goal','h','kg','tg')}})
+    def gate(u,n):
         if not svc.active(u) and n not in (u.get('week') or [[[]]])[0][0]: raise web.HTTPPaymentRequired()
-        x=core.R[n-1];uz=u.get('lang')=='uz' and x.get('steps_uz')
-        return web.json_response({'t':(x.get('title_uz') if l=='uz' else x.get('title_ru')) or x['title'],'kcal':x['kcal'],'bju':x['bju'],'ing':x['ing_uz'] if uz else x['ing'],'steps':x['steps_uz'] if uz else x['steps']})
+    async def recipe(r):
+        i=uid(r);u=db.get(i);n=int(r.match_info['id']);l=u.get('lang','ru');gate(u,n)
+        x=core.R[n-1]
+        if l=='uz' and not x.get('steps_uz') and trans.available(): await asyncio.get_running_loop().run_in_executor(None,trans.ensure,x)
+        uz=l=='uz' and x.get('steps_uz');have=set(r.query.get('have','').split(','))|{'yog‘'}
+        ru=x['ing'];disp=x['ing_uz'] if uz and len(x.get('ing_uz',[]))==len(ru) else ru;lines=[];hv=[];ms=[]
+        for a,b in zip(ru,disp):
+            ks=[k for s in core.segs(a) for k in core.keys(s)];m=[k for k in ks if k not in have]
+            hv+=[k for k in ks if k in have];ms+=m;lines.append({'t':b,'h':None if not ks else not m})
+        nm=lambda k:core.NAME[k][l];hv=sorted({nm(k) for k in hv});mk=sorted(set(ms))
+        return web.json_response({'t':(x.get('title_uz') if l=='uz' else x.get('title_ru')) or x['title'],'kcal':x['kcal'],'bju':x['bju'],'p100':bool(x.get('per100')),'sv':x.get('serv_g'),'adapted':bool(x.get('adapted')),'lines':lines,'have':hv,'miss':[nm(k) for k in mk],'mk':mk,'steps':x['steps_uz'] if uz else x['steps']})
     async def photo(r):
-        i=uid(r);return web.Response(body=core.watermark(f"food/{core.R[int(r.match_info['id'])-1]['page']}.jpg",i),content_type='image/jpeg')
+        i=uid(r);n=int(r.match_info['id']);gate(db.get(i),n)
+        return web.Response(body=core.watermark(f"food/{core.R[n-1]['page']}.jpg",i),content_type='image/jpeg')
     async def shopping(r):
         i=uid(r);u=db.get(i);g,t=svc.shop(u,u.get('lang','ru'));return web.json_response({'g':g,'total':t})
     async def plan(r):
@@ -36,9 +45,9 @@ def make(token):
     async def pantry(r):
         paid(r)
         ing=[{'k':g[1],'uz':g[1],'ru':g[2],'c':core.section(g[1])} for g in core.G]
-        rec=[{'id':x['id'],'ru':x.get('title_ru') or x['title'],'uz':x.get('title_uz') or '','kcal':x['kcal'],'p':(x['bju'] or [0])[0],'items':sorted(x['all'])} for x in core.R if not x['check'] and x['all']]
+        rec=[{'id':x['id'],'ru':x.get('title_ru') or x['title'],'uz':x.get('title_uz') or '','kcal':x['kcal'],'p':(x['bju'] or [0])[0],'p100':bool(x.get('per100')),'sv':x.get('serv_g'),'items':sorted(x['ik'] or x['all'])} for x in core.R if not x['check'] and x['all']]
         return web.json_response({'ing':ing,'rec':rec,'uname':r.app.get('uname','')})
     async def pimg(r):
         paid(r);return web.Response(body=core.thumb(int(r.match_info['id'])),content_type='image/jpeg',headers={'Cache-Control':'private, max-age=3600'})
-    async def page(r): return web.FileResponse('pantry.html')
+    async def page(r): return web.FileResponse('app.html')
     a=web.Application(middlewares=[nocache]);a.add_routes([web.get('/app',app),web.get('/api/me',me),web.get('/api/recipe/{id}',recipe),web.get('/api/photo/{id}',photo),web.get('/api/shop',shopping),web.post('/api/plan',plan),web.get('/',page),web.get('/pantry',page),web.get('/health',lambda r:web.Response(text='ok')),web.get('/api/pantry',pantry),web.get('/api/info',info),web.get('/api/pimg/{id}',pimg)]);return a

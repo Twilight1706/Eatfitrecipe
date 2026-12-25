@@ -28,3 +28,16 @@ Commands: /menu /today /water /progress /search /favorites /protein /random /com
 Your Render link (the plain address, no /app) now opens the "what do you have at home" page. Share it on Instagram and at the gym. It works only for active subscribers opened from Telegram (🥕 tab in the app); everyone else sees a page that sends them to the bot.
 
 Free translation: get a free key at aistudio.google.com, add it in Render as GEMINI_API_KEY, then /admin > Translate recipes. If every recipe fails, set GEMINI_MODEL to a model name listed in AI Studio.
+
+Stars payments: automatic. Optional settings STARS_WEEK (default 150) and STARS_MONTH (default 450) set the prices in Stars. Withdraw: bot profile > Stars > Withdraw (1,000 Stars minimum, 21-day hold, paid in TON through Fragment).
+
+# v5
+The Mini App is one app with four tabs: What I have, Menu, Shopping, Profile. Choosing even one ingredient lists every dish that uses it; opening a dish shows what you still need to buy. The web link works only for subscribers inside Telegram. Stars payment was removed.
+
+# v6: new recipes and halal
+Added 57 recipes (smoothies, sauces, granola, creams, ice cream, sorbets). See HALAL_CHANGES.txt for everything that was replaced (pork, wine, wine vinegar, Dijon mustard, Worcestershire, vanilla extract, some shellfish). Sauces and toppings are shown per 100 g and are not put into weekly menus; smoothies, granola and ice cream can appear as snacks. Hidden until verified: see CHECK.txt.
+
+# v7
+- Uzbek recipe text is translated automatically the first time an Uzbek user opens a recipe (needs GEMINI_API_KEY or ANTHROPIC_API_KEY in Render); results are stored in the database. Titles are translated in the background at startup.
+- Prices: /admin > Paste prices. Fill the list from the Korzinka Go app or site and send it back as one message.
+- Card payments: users get an exact amount (e.g. 29,042), duplicate receipt images are rejected, /admin > Pending receipts, reminder after 3 hours.

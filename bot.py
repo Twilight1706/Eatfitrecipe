@@ -149,8 +149,12 @@ async def show_recipe(m,i,rid):
         if not n.get('al'): n['al']=1;u['views']=n;db.put(i,u);await m.bot.send_message(ADMIN,f"⚠️ {u.get('name','?')} ({i}) hit the daily recipe limit",parse_mode=None)
         return await m.answer(tx(l,'limit'))
     n['n']+=1;u['views']=n;db.put(i,u)
-    r=core.R[rid-1];b=r['bju'] or ['?']*3;uz=l=='uz' and r.get('steps_uz')
-    cap=f"<b>{html.escape(title(r,l))}</b>\n🔥 {r['kcal']} kcal · 🥩 {b[0]} g · 🧈 {b[1]} g · 🍚 {b[2]} g"
+    r=core.R[rid-1]
+    if l=='uz' and not r.get('steps_uz') and trans.available():
+        await m.bot.send_chat_action(m.chat.id,'typing');await asyncio.get_running_loop().run_in_executor(None,trans.ensure,r)
+    b=r['bju'] or ['?']*3;uz=l=='uz' and r.get('steps_uz')
+    note=tx(l,'per100') if r.get('per100') else (tx(l,'serv',g=r['serv_g']) if r.get('serv_g') else '')
+    cap=f"<b>{html.escape(title(r,l))}</b>\n🔥 {r['kcal']} kcal"+(f" ({note})" if note else '')+f" · 🥩 {b[0]} g · 🧈 {b[1]} g · 🍚 {b[2]} g"+(('\n'+tx(l,'adapted')) if r.get('adapted') else '')
     await m.answer_photo(BufferedInputFile(core.watermark(f"food/{r['page']}.jpg",i),'meal.jpg'),caption=cap,protect_content=True)
     ing=r['ing_uz'] if uz else r['ing'];st=r['steps_uz'] if uz else r['steps']
     await m.answer(html.escape(('\n'.join('• '+x for x in ing)+'\n\n'+st)[:3900])+fp(i),protect_content=True,reply_markup=kb([[('👍',f"f:{rid}:0"),('👎',f"f:{rid}:1"),('⭐',f"fv:{rid}")]]))
@@ -249,9 +253,9 @@ async def do(act,m,i,arg=''):
     if act=='progress': return await show_progress(m,u)
     if act=='favs': return await results(m,u,u.get('fav',[])[::-1],tx(l,'favs')) if u.get('fav') else await m.answer(tx(l,'nofav'))
     if act=='protein':
-        pr=sorted([r for r in allowed(u) if r['bju'] and 200<=r['kcal']<=700],key=lambda r:-r['bju'][0]/r['kcal']);return await results(m,u,[r['id'] for r in pr],tx(l,'ptitle'))
+        pr=sorted([r for r in allowed(u) if r['bju'] and r['type']!='c' and 200<=r['kcal']<=700],key=lambda r:-r['bju'][0]/r['kcal']);return await results(m,u,[r['id'] for r in pr],tx(l,'ptitle'))
     if act=='random':
-        a=allowed(u);return await show_recipe(m,i,random.choice(a)['id']) if a else None
+        a=[r for r in allowed(u) if r['type']!='c'];return await show_recipe(m,i,random.choice(a)['id']) if a else None
     if act=='search':
         if arg: return await results(m,u,search(u,arg))
         return await ask('search','asks')
@@ -276,15 +280,18 @@ async def cmd(m):
 
 # ---- payments
 def activate(i,plan):
-    u=db.get(i);u['until']=max(time.time(),u.get('until',0))+TARIFF[plan][0]*86400;u['paid']=u.get('paid',0)+TARIFF[plan][1];u.setdefault('pays',[]).append([time.time(),TARIFF[plan][1]]);u['warned']=False
+    u=db.get(i);u['until']=max(time.time(),u.get('until',0))+TARIFF[plan][0]*86400;u['warned']=False;u['paid']=u.get('paid',0)+TARIFF[plan][1];u.setdefault('pays',[]).append([time.time(),TARIFF[plan][1]])
     r=u.pop('ref',0)
     if r: u['until']+=3*86400;x=db.get(r);x['until']=max(time.time(),x.get('until',0))+3*86400;db.put(r,x)
     db.put(i,u)
 @dp.callback_query(F.data.startswith('buy:'))
 async def buy(c,bot:Bot):
     i=c.from_user.id;u=db.get(i);u.update(plan=c.data[4:],state='pay');db.put(i,u);l=L(u);d,s=TARIFF[u['plan']]
-    if PROV: await bot.send_invoice(i,tx(l,'sub'),f"{d} {tx(l,'day')}",u['plan'],PROV,'UZS',[LabeledPrice(label=tx(l,'sub'),amount=s*100)])
-    else: await c.message.answer(tx(l,'pay',sum=f"{s:,}",card=CARD))
+    if PROV: await bot.send_invoice(chat_id=i,title=tx(l,'sub'),description=f"{d} {tx(l,'day')}",payload=u['plan'],provider_token=PROV,currency='UZS',prices=[LabeledPrice(label=tx(l,'sub'),amount=s*100)])
+    else:
+        P=db.get(-6);used={x['amt'] for k,x in P.items() if str(i)!=k};amt=next(s+n for n in random.sample(range(11,100),89) if s+n not in used)
+        P[str(i)]={'plan':u['plan'],'amt':amt,'buy':time.time(),'rec':None};db.put(-6,P)
+        await c.message.answer(tx(l,'pay',sum=f"{amt:,}",card=CARD))
     await c.answer()
 @dp.pre_checkout_query()
 async def pre(q): await q.answer(ok=True)
@@ -295,17 +302,24 @@ async def paid(m):
 async def receipt(m,bot:Bot):
     u=db.get(m.from_user.id)
     if u.get('state')!='pay' or PROV: return
+    seen=db.get(-5).get('ids',[]);fu=m.photo[-1].file_unique_id
+    if fu in seen:
+        await bot.send_message(ADMIN,f"⚠️ Duplicate receipt image from {m.from_user.full_name} ({m.from_user.id}) — rejected automatically",parse_mode=None)
+        return await m.answer(tx(L(u),'dup'))
+    db.put(-5,{'ids':(seen+[fu])[-500:]})
+    P=db.get(-6);p=P.get(str(m.from_user.id)) or {'plan':u['plan'],'amt':TARIFF[u['plan']][1],'buy':time.time()};p['rec']=time.time();P[str(m.from_user.id)]=p;db.put(-6,P)
     u['state']='';db.put(m.from_user.id,u);x=f"{m.from_user.id}:{u['plan']}"
-    await bot.send_photo(ADMIN,m.photo[-1].file_id,caption=f"{m.from_user.full_name} · {m.from_user.id} · {u['plan']} · {TARIFF[u['plan']][1]:,}",reply_markup=kb([[('✅','ok:'+x),('❌','no:'+x)]]))
+    await bot.send_photo(ADMIN,m.photo[-1].file_id,caption=f"{m.from_user.full_name} · {m.from_user.id} · {u['plan']}\nExpected exact amount: {p['amt']:,} so'm",reply_markup=kb([[('✅','ok:'+x),('❌','no:'+x)]]))
     await m.answer(tx(L(u),'wait'))
 @dp.callback_query(F.data.startswith(('ok:','no:')),F.from_user.id==ADMIN)
 async def decide(c,bot:Bot):
     a,i,p=c.data.split(':');i=int(i);await c.message.edit_reply_markup(reply_markup=None)
+    P=db.get(-6);P.pop(str(i),None);db.put(-6,P)
     if a=='ok': activate(i,p)
     await bot.send_message(i,tx(L(db.get(i)),a));await c.answer()
 
 # ---- admin
-def adm(): return kb([[('📊 Stats','adm:stats'),('💶 Revenue','adm:revenue')],[('👥 Users','adm:users'),('🔎 Search','adm:search')],[('📣 Broadcast all','adm:bc_all'),('📣 Subscribers','adm:bc_sub')],[('🏪 Stores','adm:stores'),('⭐ Top recipes','adm:top')],[('🌐 Translate recipes to Uzbek (AI)','adm:trans')]])
+def adm(): return kb([[('📊 Stats','adm:stats'),('💶 Revenue','adm:revenue')],[('👥 Users','adm:users'),('🔎 Search','adm:search')],[('📣 Broadcast all','adm:bc_all'),('📣 Subscribers','adm:bc_sub')],[('🏪 Stores','adm:stores'),('⭐ Top recipes','adm:top')],[('💲 Paste prices','adm:prices'),('⏳ Pending receipts','adm:pending')],[('🌐 Translate all recipes (AI)','adm:trans')]])
 def ucard(i):
     u=db.get(i);d=int((u.get('until',0)-time.time())/86400)+1
     return (f"{u.get('name','?')} · {i}\n{u.get('lang','?')} · {'ACTIVE '+str(d)+' days' if active(u) else 'not active'} · paid {u.get('paid',0):,}",
@@ -325,6 +339,15 @@ async def admcb(c):
         P=[x for _,u in U for x in u.get('pays',[])];f=lambda d:sum(a for t,a in P if now-t<d*86400)
         return await c.message.answer(f"Today: {f(1):,}\n7 days: {f(7):,}\n30 days: {f(30):,}\nAll recorded: {sum(a for _,a in P):,}\nPayments: {len(P)}")
     if k=='stats': s=f"Users: {len(U)}\nActive: {sum(active(u) for _,u in U)}\nTrial not converted: {sum(1 for _,u in U if u.get('trial') and not active(u) and not u.get('paid'))}"
+    elif k=='prices':
+        a=db.get(ADMIN);a['state']='prices_in';db.put(ADMIN,a)
+        await c.message.answer('Copy the list below, write the price after each name, and send it back as one message. Lines you leave empty are skipped.')
+        s=core.price_template()
+        for j in range(0,len(s),3800): await c.message.answer(s[j:j+3800],parse_mode=None)
+        return
+    elif k=='pending':
+        P=db.get(-6);rows=[(n,x) for n,x in P.items() if x.get('rec')]
+        s='\n'.join(f"{db.get(int(n)).get('name','?')} · {n} · {x['amt']:,} · waiting {int((time.time()-x['rec'])/60)} min" for n,x in rows) or 'No receipts waiting.'
     elif k=='trans':
         if not (os.getenv('GEMINI_API_KEY') or os.getenv('ANTHROPIC_API_KEY')): s='Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY in Render > Environment first.'
         else: asyncio.create_task(run_trans(c.bot));s='Translation started (Gemini free: about 30-40 minutes; it keeps going if limits slow it down). I will message you when it finishes.'
@@ -355,6 +378,10 @@ async def upload(m,bot:Bot):
         s[os.path.splitext(m.document.file_name)[0]]=p;db.put(0,s);await m.answer(f'OK {m.document.file_name}: {len(p)}/{len(core.G)}')
     except Exception as e: await m.answer(f'CSV error: {e}')
 
+@dp.message(Command('setprices'),F.from_user.id==ADMIN)
+async def setprices(m):
+    a=db.get(ADMIN);a['state']='prices_in';db.put(ADMIN,a)
+    await m.answer('Send prices as lines, e.g.:\nмагазин: korzinka\nкурица 39990\nяйца 18000 за 10 шт\nрис 17000\n(/admin → 💲 Paste prices gives the full list to fill in)',parse_mode=None)
 @dp.message(Command('newpromo'),F.from_user.id==ADMIN)
 async def newpromo(m):
     try: c,d,n=m.text.split()[1:4];P=db.get(-3);P[c.upper()]={'d':int(d),'max':int(n),'used':0};db.put(-3,P);await m.answer('OK')
@@ -379,6 +406,14 @@ async def text(m,bot:Bot):
                 except Exception: pass
                 await asyncio.sleep(.05)
         return await m.answer(f'Sent: {n}')
+    if i==ADMIN and st=='prices_in':
+        store,pr,bad=core.parse_prices(s)
+        if not pr: return await m.answer('No prices recognised. Write one product per line, for example: курица 39990',parse_mode=None)
+        u['state']='';db.put(i,u);S=db.get(0)
+        if S and not all(isinstance(v,dict) for v in S.values()): S={'default':S}
+        S.setdefault(store,{}).update(pr);db.put(0,S)
+        miss=[g[2].split('/')[0] for g in core.G if g[1] not in S[store]]
+        return await m.answer(f"Saved {len(pr)} prices to «{store}» (total {len(S[store])}/{len(core.G)}).\nNot recognised: {len(bad)}"+(': '+'; '.join(bad[:6]) if bad else '')+f"\nStill without price: {', '.join(miss[:25])}"+('…' if len(miss)>25 else ''),parse_mode=None)
     if i==ADMIN and st=='adm_search':
         u['state']='';db.put(i,u);f=[(j,x) for j,x in db.users() if s.strip()==str(j) or s.lower() in x.get('name','').lower()][:8]
         return await m.answer('Found:' if f else 'Nobody found.',reply_markup=kb([[(f"{x.get('name','?')[:20]} · {j}",f'adm:user:{j}')] for j,x in f]))
@@ -407,6 +442,11 @@ async def remind(bot):
         for i,u in db.users():
             try:
                 l=L(u)
+                if i==ADMIN:
+                    P=db.get(-6);old=[n for n,x in P.items() if x.get('rec') and time.time()-x['rec']>3*3600 and not x.get('nag')]
+                    if old:
+                        for n in old: P[n]['nag']=1
+                        db.put(-6,P);await bot.send_message(ADMIN,f"⏰ {len(old)} payment receipt(s) have been waiting more than 3 hours (/admin → Pending receipts)",parse_mode=None)
                 if not u.get('warned') and 0<u.get('until',0)-time.time()<86400: await bot.send_message(i,tx(l,'end'));u['warned']=True;db.put(i,u)
                 if not(active(u) and u.get('week') and not u.get('mute') and done(u)): continue
                 if h.tm_hour==8 and u.get('sent')!=today:
@@ -435,5 +475,6 @@ async def run():
         await bot.set_my_commands([BotCommand(command=k,description=v[1]) for k,v in CMD.items()])
     except Exception as e: print('commands error',e)
     port=int(os.getenv('PORT',8080));r=web.AppRunner(A:=webapp.make(TOKEN));A['uname']=(await bot.me()).username;await r.setup();await web.TCPSite(r,'0.0.0.0',port).start()
+    if trans.available(): asyncio.get_running_loop().run_in_executor(None,trans.titles)
     asyncio.create_task(remind(bot));asyncio.create_task(weekly_prices());await dp.start_polling(bot)
 if __name__=='__main__': asyncio.run(run())

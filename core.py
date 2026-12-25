@@ -1,7 +1,7 @@
 import json,re,random,csv,io
 R=json.load(open('recipes.json',encoding='utf8'))
 # regex ; uz ; ru ; grams per piece
-G='''свинин|бекон|прошутто|ветчин;cho‘chqa go‘shti;свинина
+G='''свинин|бекон|прошутто|ветчин(?![а-я]*\\s+из\\s+индейки);cho‘chqa go‘shti;свинина
 курин\\w* печен|печен\\w* кур;tovuq jigari;куриная печень
 курин|куриц;tovuq go‘shti;курица
 индейк|индюш;kurka go‘shti;индейка
@@ -13,11 +13,12 @@ G='''свинин|бекон|прошутто|ветчин;cho‘chqa go‘shti;
 хек|бел\\w+ рыб|треск|сибас|дорадо|тилапи;oq baliq;белая рыба
 яйц|яиц;tuxum;яйца;55
 греч\\w+ йогурт|йогурт;yogurt;йогурт
+сметан;smetana;сметана
 творог|творож;tvorog;творог
 фет[аыу]|брынз;brinza (feta);фета
 крем-сыр|рикотт;krem pishloq;крем-сыр
 моцарел|чеддер|пармезан|халуми|твёрд\\w+ сыр|твердый сыр|буррат|сыр\\b|pishloq;qattiq pishloq;сыр
-молок;sut;молоко
+(?<!кокосовое )молок;sut;молоко
 киноа;kinoa;киноа
 булгур;bulg‘ur;булгур
 греч(к|нев);grechka;гречка
@@ -37,7 +38,7 @@ G='''свинин|бекон|прошутто|ветчин;cho‘chqa go‘shti;
 цветн\\w+ капуст;gulkaram;цветная капуста
 капуст;karam;капуста
 шпинат;ismaloq;шпинат
-руккол|салат|зелен|зелён|романо|айсберг;salat bargi/ko‘kat;салат/зелень
+руккол|салат|зелен|зелён|романо|айсберг|укроп|петрушк|базилик|мят\\w*|кинз;salat bargi/ko‘kat;салат/зелень
 морков;sabzi;морковь;100
 свекл|буряк;lavlagi;свёкла;150
 картоф|картошк;kartoshka;картофель;100
@@ -52,15 +53,31 @@ G='''свинин|бекон|прошутто|ветчин;cho‘chqa go‘shti;
 горош|эдамаме;no‘xatcha;горошек
 редис;rediska;редис;15
 банан;banan;банан;120
+лимон;limon;лимон;60
+батат;batat;батат;200
 яблок;olma;яблоко;150
 груш;nok;груша;150
 манго;mango;манго;250
 киви;kivi;киви;75
-клубник|малин|ягод|черник|вишн|шелковиц;rezavor mevalar;ягоды
+клубник|малин|ягод|черник|вишн|шелковиц|черешн|голубик|ежевик|смородин|клюкв|брусник|облепих;rezavor mevalar;ягоды
 орех|миндал|фундук|пекан|кешью|фисташ;yong‘oq;орехи
 арахис;yeryong‘oq pastasi;арахис
 кунжут;kunjut;кунжут
 семен|семя|чиа;urug‘lar;семена
+ананас;ananas;ананас
+арбуз|дын\\w*;tarvuz/qovun;арбуз/дыня
+апельсин|мандарин|грейпфрут;apelsin/greypfrut;апельсин/грейпфрут
+нектарин|абрикос|персик;shaftoli/o‘rik;персик/абрикос
+кокос;kokos;кокос
+эритритол;eritritol;эритритол
+какао|кероб|шоколад;kakao;какао
+матча;matcha;матча
+протеин;protein kukuni;протеин
+имбир;zanjabil;имбирь
+сливк;qaymoq;сливки
+сливочн\\w+ масл;sariyog‘;сливочное масло
+каперс;kapers;каперсы
+гранат;anor;гранат
 оливк\\w* масл|масл;yog‘;масло
 мед\\b|мёд;asal;мёд
 соев\\w+ соус;soya sousi;соевый соус
@@ -76,15 +93,22 @@ def grams(line,piece):
     if m: return float(m[1].replace(',','.'))
     m=re.search(r'(\d+)\s*(?:шт|зубч)',line)
     return float(m[1])*piece if m else 0
+def segs(line): return re.sub(r'((?:\d|\))\s*(?:г|мл|шт|л)\b\.?\)?)[,.]?\s+(?=[А-ЯЁ])',r'\1\n',line).split('\n')
+def norm(line):
+    s=re.sub(r'(яйц\w*\s+курин\w*|курин\w*\s+яйц\w*)','яйца',line.lower().replace('ё','е'))
+    return re.split(r'\s+или\s+',re.sub(r'\([^)]*\)?','',s))[0]
+def keys(line):
+    s=norm(line)
+    return [g[1] for g in G if re.search(r'\b(?:'+g[0]+')',s)]
 for r in R:
-    r['items']={}
-    for line in r['ing']:
-        g=key(line)
-        if g: r['items'][g[1]]=r['items'].get(g[1],0)+(grams(line,float(g[3])) or (5 if 'л.' in line else 30))
-    txt=' '.join(r['ing']+[r['title']]).lower()
+    r['items']={};r['ik']=set();sc=r['serv_g']/r['yield_g'] if r.get('serv_g') and r.get('yield_g') and not r.get('per100') else 1
+    for line in [s for l0 in r['ing'] for s in segs(l0)]:
+        r['ik']|=set(keys(line));g=key(norm(line))
+        if g: r['items'][g[1]]=r['items'].get(g[1],0)+(grams(line,float(g[3])) or (5 if 'л.' in line else 30))*sc
+    txt=' '.join(r['ing']+[r['title']]).lower().replace('ё','е')
     r['all']={g[1] for g in G if re.search(r'\b(?:'+g[0]+')',txt)}
     t=r['title'].lower()
-    r['type']='b' if re.search('овсян|творож|йогурт|яичн|скрэмбл|скрембл|шакшук|фриттат',t) else 's' if 189<=r['page']<=208 or r['kcal']<250 else 'm'
+    if 'type' not in r: r['type']='b' if re.search('овсян|творож|йогурт|яичн|скрэмбл|скрембл|шакшук|фриттат',t) else 's' if 189<=r['page']<=208 or r['kcal']<250 else 'm'
 
 def target(goal,kg):   # formulas from pages 1-2 of the book
     k={'lose':kg*28-500,'keep':kg*28,'gain':kg*32}[goal]
@@ -137,7 +161,7 @@ def swap(rid,day,exclude=()):
     r=R[rid-1];c=[x for x in R if not x['check'] and x['type']==r['type'] and x['id'] not in day and abs(x['kcal']-r['kcal'])<=120 and not x['all']&set(exclude)]
     return random.choice(c)['id'] if c else rid
 SEC=[('🥩',{'cho‘chqa go‘shti','tovuq jigari','tovuq go‘shti','kurka go‘shti','mol go‘shti','quyon go‘shti','losos/forel','tunes','krevetka','oq baliq'}),
-('🥛',{'tuxum','yogurt','tvorog','brinza (feta)','qattiq pishloq','krem pishloq','sut'}),
+('🥛',{'smetana','tuxum','yogurt','tvorog','brinza (feta)','qattiq pishloq','krem pishloq','sut'}),
 ('🌾',{'kinoa','bulg‘ur','grechka','guruch','suli yormasi','tariq/kuskus','makaron','no‘xat','loviya','yasmiq','tofu','xumus','non/lavash'}),
 ('🧴',{'yog‘','asal','soya sousi','kunjut','urug‘lar','yong‘oq','yeryong‘oq pastasi'})]
 def section(k): return next((e for e,s in SEC if k in s),'🥦')
@@ -169,6 +193,30 @@ def thumb(rid):
     if rid not in _th:
         from PIL import Image,ImageDraw;import io
         im=Image.open(f"food/{R[rid-1]['page']}.jpg").convert('RGB');im.thumbnail((360,360));d=ImageDraw.Draw(im,'RGBA')
-        for y in range(30,im.height,70): d.text((12+(y//70%2)*50,y),'MENU BOT · preview',fill=(255,255,255,110))
+        for y in range(30,im.height,70): d.text((12+(y//70%2)*50,y),'MENU BOT',fill=(255,255,255,110))
         o=io.BytesIO();im.save(o,'JPEG',quality=72);_th[rid]=o.getvalue()
     return _th[rid]
+
+UZMAP={g[1].split()[0].split('/')[0]:g for g in G}
+def resolve(name):
+    n=name.lower().replace('ё','е').replace("'",'‘').strip()
+    return key(n) or next((g for p,g in UZMAP.items() if n.startswith(p)),None)
+def parse_prices(text):
+    """Lines like: 'курица 39990', 'яйца 18000 за 10 шт', 'рис 17000 за 0.9 кг'. First line may be 'магазин: korzinka'."""
+    out={};bad=[];store='korzinka'
+    for ln in text.splitlines():
+        ln=ln.strip()
+        m=re.match(r'(?i)^(?:магазин|store|do.?kon)\s*[:=]\s*(\S+)',ln)
+        if m: store=m[1].lower();continue
+        if not ln or not re.search(r'\d',ln): continue
+        m=re.match(r'(?i)^(.+?)[\s:=—–-]+(\d[\d\s.]*)\s*(?:сум|сўм|so.?m)?(?:\s*(?:за|/|per|uchun)\s*(\d+(?:[.,]\d+)?)?\s*(кг|kg|гр|г|g|шт|dona|ta|литр|л|litr|мл|ml)\.?)?\s*$',ln)
+        g=resolve(m[1]) if m else None
+        if not m or not g: bad.append(ln);continue
+        price=int(re.sub(r'[\s.]','',m[2]));n=float((m[3] or '1').replace(',','.'));u=(m[4] or 'кг').lower()
+        kg=n*({'кг':1,'kg':1,'гр':.001,'г':.001,'g':.001,'литр':1,'л':1,'litr':1,'мл':.001,'ml':.001}.get(u) or float(g[3])/1000)
+        if kg>0 and price>0: out[g[1]]=round(price/kg)
+        else: bad.append(ln)
+    return store,out,bad
+def price_template():
+    hint={'tuxum':' (за 10 шт)','sut':' (за 1 л)','yog‘':' (за 1 л)'}
+    return 'магазин: korzinka\n# Впишите цену после названия. Без пояснений цена считается за 1 кг. Примеры: «яйца 18000 за 10 шт», «рис 17000 за 0.9 кг».\n'+'\n'.join(f"{g[2].split('/')[0]} {hint.get(g[1],'')}".rstrip()+' ' for g in G)
