@@ -451,6 +451,8 @@ async def remind(bot):
             try:
                 l=L(u)
                 if i==ADMIN:
+                    z=db.get(-8)
+                    if z and not z.get('sent'): z['sent']=True;db.put(-8,z);await bot.send_message(ADMIN,'⚠️ A user opened a recipe in Uzbek but it could not be translated: '+str(z.get('err'))[:500]+'\nSend /testtranslate for details.',parse_mode=None)
                     P=db.get(-6);old=[n for n,x in P.items() if x.get('rec') and time.time()-x['rec']>3*3600 and not x.get('nag')]
                     if old:
                         for n in old: P[n]['nag']=1
@@ -483,6 +485,10 @@ async def run():
         await bot.set_my_commands([BotCommand(command=k,description=v[1]) for k,v in CMD.items()])
     except Exception as e: print('commands error',e)
     port=int(os.getenv('PORT',8080));r=web.AppRunner(A:=webapp.make(TOKEN));A['uname']=(await bot.me()).username;await r.setup();await web.TCPSite(r,'0.0.0.0',port).start()
+    mp=core.missing_photos()
+    if mp:
+        try: await bot.send_message(ADMIN,f'⚠️ {len(mp)} recipe photos are missing in the food folder (pages {mp[0]}–{mp[-1]}). Copy food_new_photos.zip into it, then push.',parse_mode=None)
+        except Exception: pass
     if trans.available(): asyncio.get_running_loop().run_in_executor(None,trans.titles)
     asyncio.create_task(remind(bot));asyncio.create_task(weekly_prices());await dp.start_polling(bot)
 if __name__=='__main__': asyncio.run(run())

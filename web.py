@@ -20,19 +20,27 @@ def make(token):
     def gate(u,n):
         if not svc.active(u) and n not in (u.get('week') or [[[]]])[0][0]: raise web.HTTPPaymentRequired()
     async def recipe(r):
-        i=uid(r);u=db.get(i);n=int(r.match_info['id']);l=u.get('lang','ru');gate(u,n)
+        i=uid(r);u=db.get(i);n=int(r.match_info['id']);l=r.query.get('lang') if r.query.get('lang') in('uz','ru') else u.get('lang','ru');gate(u,n)
         x=core.R[n-1]
-        if l=='uz' and not x.get('steps_uz') and trans.available(): await asyncio.get_running_loop().run_in_executor(None,trans.ensure,x)
+        if l=='uz' and not x.get('steps_uz'):
+            ok=trans.available() and await asyncio.get_running_loop().run_in_executor(None,trans.ensure,x)
+            if not ok:
+                z=db.get(-8)
+                if time.time()-z.get('t',0)>3600: db.put(-8,{'err':trans.LAST_ERR or 'no API key is visible to the running service','t':time.time(),'sent':False})
         uz=l=='uz' and x.get('steps_uz');have=set(r.query.get('have','').split(','))|{'yog‘'}
         ru=x['ing'];disp=x['ing_uz'] if uz and len(x.get('ing_uz',[]))==len(ru) else ru;lines=[];hv=[];ms=[]
         for a,b in zip(ru,disp):
             ks=[k for s in core.segs(a) for k in core.keys(s)];m=[k for k in ks if k not in have]
             hv+=[k for k in ks if k in have];ms+=m;lines.append({'t':b,'h':None if not ks else not m})
         nm=lambda k:core.NAME[k][l];hv=sorted({nm(k) for k in hv});mk=sorted(set(ms))
-        return web.json_response({'t':(x.get('title_uz') if l=='uz' else x.get('title_ru')) or x['title'],'kcal':x['kcal'],'bju':x['bju'],'p100':bool(x.get('per100')),'sv':x.get('serv_g'),'adapted':bool(x.get('adapted')),'lines':lines,'have':hv,'miss':[nm(k) for k in mk],'mk':mk,'steps':x['steps_uz'] if uz else x['steps']})
+        return web.json_response({'t':(x.get('title_uz') if l=='uz' else x.get('title_ru')) or x['title'],'kcal':x['kcal'],'tr':bool(uz) if l=='uz' else True,'bju':x['bju'],'p100':bool(x.get('per100')),'sv':x.get('serv_g'),'adapted':bool(x.get('adapted')),'lines':lines,'have':hv,'miss':[nm(k) for k in mk],'mk':mk,'steps':x['steps_uz'] if uz else x['steps']})
     async def photo(r):
         i=uid(r);n=int(r.match_info['id']);gate(db.get(i),n)
-        return web.Response(body=core.watermark(f"food/{core.R[n-1]['page']}.jpg",i),content_type='image/jpeg')
+        return web.Response(body=core.clean(f"food/{core.R[n-1]['page']}.jpg",i),content_type='image/jpeg')
+    async def setlang(r):
+        i=uid(r);b=await r.json();u=db.get(i)
+        if b.get('lang') in('uz','ru'): u['lang']=b['lang'];db.put(i,u)
+        return web.json_response({'lang':u.get('lang','ru')})
     async def shopping(r):
         i=uid(r);u=db.get(i);g,t=svc.shop(u,u.get('lang','ru'));return web.json_response({'g':g,'total':t})
     async def plan(r):
@@ -50,4 +58,4 @@ def make(token):
     async def pimg(r):
         paid(r);return web.Response(body=core.thumb(int(r.match_info['id'])),content_type='image/jpeg',headers={'Cache-Control':'private, max-age=3600'})
     async def page(r): return web.FileResponse('app.html')
-    a=web.Application(middlewares=[nocache]);a.add_routes([web.get('/app',app),web.get('/api/me',me),web.get('/api/recipe/{id}',recipe),web.get('/api/photo/{id}',photo),web.get('/api/shop',shopping),web.post('/api/plan',plan),web.get('/',page),web.get('/pantry',page),web.get('/health',lambda r:web.Response(text='ok')),web.get('/api/pantry',pantry),web.get('/api/info',info),web.get('/api/pimg/{id}',pimg)]);return a
+    a=web.Application(middlewares=[nocache]);a.add_routes([web.get('/app',app),web.get('/api/me',me),web.get('/api/recipe/{id}',recipe),web.get('/api/photo/{id}',photo),web.get('/api/shop',shopping),web.post('/api/plan',plan),web.post('/api/lang',setlang),web.get('/',page),web.get('/pantry',page),web.get('/health',lambda r:web.Response(text='ok')),web.get('/api/pantry',pantry),web.get('/api/info',info),web.get('/api/pimg/{id}',pimg)]);return a

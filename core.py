@@ -169,11 +169,23 @@ def read_csv(b):
     t=b.decode('utf-8-sig');d=';' if ';' in t.split('\n')[0] else ','
     return {x['key']:float(x['price_per_kg'].replace(' ','')) for x in csv.DictReader(io.StringIO(t),delimiter=d) if x['key'] in NAME and (x['price_per_kg'] or '').strip()}
 
+def _img(path):
+    import os;from PIL import Image,ImageDraw
+    if os.path.exists(path): return Image.open(path).convert('RGB')
+    im=Image.new('RGB',(640,420),(228,241,232));d=ImageDraw.Draw(im);d.ellipse((230,110,410,310),fill=(196,224,206),outline=(160,200,175),width=4);return im   # placeholder when a photo file is missing
+def missing_photos():
+    import os;return sorted(r['page'] for r in R if not os.path.exists(f"food/{r['page']}.jpg"))
 def watermark(path,uid):
-    from PIL import Image,ImageDraw;import io
-    im=Image.open(path).convert('RGB');d=ImageDraw.Draw(im,'RGBA')
+    from PIL import ImageDraw;import io
+    im=_img(path);d=ImageDraw.Draw(im,'RGBA')
     for y in range(40,im.height,120): d.text((20+(y//120%2)*60,y),f'ID {uid}',fill=(255,255,255,70))
     o=io.BytesIO();im.save(o,'JPEG',quality=85);return o.getvalue()
+def clean(path,uid):
+    import io
+    im=_img(path);o=io.BytesIO()
+    try: im.save(o,'JPEG',quality=88,comment=f'u{uid}'.encode())   # invisible mark, no text on the picture
+    except TypeError: im.save(o,'JPEG',quality=88)
+    return o.getvalue()
 
 def apply_uz(d):
     for k,v in (d or {}).items():
@@ -191,10 +203,9 @@ def chart(wl,tg):
 _th={}
 def thumb(rid):
     if rid not in _th:
-        from PIL import Image,ImageDraw;import io
-        im=Image.open(f"food/{R[rid-1]['page']}.jpg").convert('RGB');im.thumbnail((360,360));d=ImageDraw.Draw(im,'RGBA')
-        for y in range(30,im.height,70): d.text((12+(y//70%2)*50,y),'MENU BOT',fill=(255,255,255,110))
-        o=io.BytesIO();im.save(o,'JPEG',quality=72);_th[rid]=o.getvalue()
+        import io
+        im=_img(f"food/{R[rid-1]['page']}.jpg");im.thumbnail((360,360))
+        o=io.BytesIO();im.save(o,'JPEG',quality=75);_th[rid]=o.getvalue()
     return _th[rid]
 
 UZMAP={g[1].split()[0].split('/')[0]:g for g in G}

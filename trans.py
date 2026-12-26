@@ -85,5 +85,7 @@ def diagnose():
     if k:
         try: out.append('Models your key can use: '+', '.join(list_models()[:10]))
         except Exception as e: out.append('Could not list models: '+repr(e)[:200])
+    mp=core.missing_photos()
+    out.append(f"Recipe photos missing on the server: {len(mp)}"+(' (copy the food_new_photos files into the food folder)' if mp else ''))
     out.append(f"Recipes translated so far: {sum(1 for r in core.R if r.get('steps_uz'))}/{len(core.R)}")
     return '\n'.join(out)
