@@ -1,4 +1,4 @@
-import json,os,re,urllib.request,urllib.error,db,core
+import json,os,re,time,threading,urllib.request,urllib.error,db,core
 LAST_ERR='';_model=None
 def _key(): return os.environ.get('GEMINI_API_KEY','')
 def list_models():
@@ -20,7 +20,7 @@ def _models():
         try: _cache.update(t=time.time(),ms=list_models())
         except Exception: pass
     return _cache['ms']
-def call(ask,pace=6):
+def call(ask,pace=6,retry=True):
     global _model,LAST_ERR
     import time
     if _key():   # free option: Google Gemini. Tries several models: free quota differs per model.
@@ -41,7 +41,11 @@ def call(ask,pace=6):
                 body=e.read().decode('utf8','ignore')[:200].replace('\n',' ');errs.append(f'{m}: HTTP {e.code} {body}')
                 if e.code==400 and 'API key' in body: break          # the key itself is wrong: no model will work
                 if e.code in(429,404,400): _bad[m]=now+(900 if e.code==429 else 3600);continue   # no quota / unknown model: try the next one
+                if e.code in(500,502,503,504): _bad[m]=now+60;continue                            # model overloaded: try the next one
                 break
+            except (OSError,ValueError) as e: errs.append(f'{m}: {e!r}'[:200]);_bad[m]=now+60;continue   # timeout / network
+        if retry and pace and any(x in y for y in errs for x in('HTTP 500','HTTP 502','HTTP 503','HTTP 504')):
+            time.sleep(65);return call(ask,pace,False)   # bulk run only: all busy, wait and try once more
         LAST_ERR=' || '.join(errs)[:700];print('TRANSLATE ERROR',LAST_ERR,flush=True);raise RuntimeError(LAST_ERR)
     q=urllib.request.Request('https://api.anthropic.com/v1/messages',json.dumps({'model':os.getenv('TRANSLATE_MODEL','claude-haiku-5-5'),'max_tokens':3000,'messages':[{'role':'user','content':ask}]}).encode(),
       {'x-api-key':os.environ['ANTHROPIC_API_KEY'],'anthropic-version':'2023-06-01','content-type':'application/json'})
@@ -54,17 +58,27 @@ def one(r,pace=6):
     d=json.loads(a[a.find('{'):a.rfind('}')+1]);assert d.get('steps_uz') and d.get('ing_uz') and d.get('title_uz'),'incomplete translation: '+str(list(d))
     if not d.get('title_ru'): d.pop('title_ru',None)
     return d
+_running=threading.Lock()
+def _save(rid,d):
+    """Save one translation at once, re-reading first so nothing else is overwritten."""
+    with _save_lock:
+        s=db.get(-4);s.setdefault(str(rid),{}).update(d);db.put(-4,s);core.apply_uz({str(rid):d})
+def _done(): return sum(1 for r in core.R if r.get('steps_uz'))
 def run():
-    d=db.get(-4);bad=0
-    for r in core.R:
-        if d.get(str(r['id']),{}).get('steps_uz'): continue
-        try: d.setdefault(str(r['id']),{}).update(one(r))
-        except Exception: bad+=1;continue
-        if len(d)%10==0: db.put(-4,d);core.apply_uz(d)
-    db.put(-4,d);core.apply_uz(d);return len(d),bad
+    if not _running.acquire(blocking=False): return _done(),0   # already running
+    try:
+        core.apply_uz(db.get(-4));bad=row=0
+        for r in core.R:
+            if r.get('steps_uz'): continue
+            try: _save(r['id'],one(r));row=0;print('TRANSLATED',_done(),'/',len(core.R),flush=True)
+            except Exception as e:
+                bad+=1;row+=1;print('TRANSLATE FAILED',r['id'],repr(e)[:300],flush=True)
+                if row>=5: break        # limit is used up: stop, press the button later
+                time.sleep(300)
+        return _done(),bad
+    finally: _running.release()
 
-import threading
-_lock=threading.Lock()
+_lock=threading.Lock();_save_lock=threading.Lock()
 def available(): return bool(os.getenv('GEMINI_API_KEY') or os.getenv('ANTHROPIC_API_KEY'))
 def ensure(r):
     """Translate one recipe on first view and keep it in the database."""
@@ -74,7 +88,7 @@ def ensure(r):
         if r.get('steps_uz'): return True
         try: d=one(r,pace=0)
         except Exception: return False
-        s=db.get(-4);s.setdefault(str(r['id']),{}).update(d);db.put(-4,s);core.apply_uz({str(r['id']):d});return True
+        _save(r['id'],d);return True
 def titles():
     todo=[r for r in core.R if not r.get('title_uz')]
     for i in range(0,len(todo),40):

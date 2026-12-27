@@ -383,6 +383,11 @@ async def upload(m,bot:Bot):
         s[os.path.splitext(m.document.file_name)[0]]=p;db.put(0,s);await m.answer(f'OK {m.document.file_name}: {len(p)}/{len(core.G)}')
     except Exception as e: await m.answer(f'CSV error: {e}')
 
+@dp.message(Command('translate'),F.from_user.id==ADMIN)
+async def translate_all(m,bot:Bot):
+    if not trans.available(): return await m.answer('Add GEMINI_API_KEY (free) or ANTHROPIC_API_KEY in Render > Environment first.')
+    if trans._running.locked(): return await m.answer(f'Already running: {trans._done()}/{len(core.R)} translated.')
+    asyncio.create_task(run_trans(bot));await m.answer(f'Translation started: {trans._done()}/{len(core.R)} done. Send /translate again to see progress.')
 @dp.message(Command('testtranslate'),F.from_user.id==ADMIN)
 async def testtranslate(m):
     await m.answer('Testing…');await m.answer(await asyncio.get_running_loop().run_in_executor(None,trans.diagnose),parse_mode=None)
