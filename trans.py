@@ -4,34 +4,45 @@ def _key(): return os.environ.get('GEMINI_API_KEY','')
 def list_models():
     j=json.load(urllib.request.urlopen(f"https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key={_key()}",timeout=30))
     return [m['name'].split('/')[-1] for m in j.get('models',[]) if 'generateContent' in m.get('supportedGenerationMethods',[])]
-def pick(ms):
-    def score(n):
+BAN=('image','tts','live','audio','embedding','thinking','exp','vision','robotics','computer','gemma')
+_bad={};_cache={'t':0,'ms':[]}
+def ranked(ms):
+    def sc(n):
         s=10 if 'flash' in n else 0
-        if any(x in n for x in('lite','image','tts','live','audio','embedding','thinking','exp','vision','robotics','computer','gemma')): s-=20
+        if 'lite' in n: s-=3
         v=re.findall(r'\d+(?:\.\d+)?',n);return s+(float(v[0]) if v else 0)+(0.5 if 'latest' in n else 0)
-    return max(ms,key=score) if ms else None
+    return sorted([m for m in ms if not any(x in m for x in BAN)],key=sc,reverse=True)
+def pick(ms):
+    r=ranked(ms);return r[0] if r else None
+def _models():
+    import time
+    if time.time()-_cache['t']>600:
+        try: _cache.update(t=time.time(),ms=list_models())
+        except Exception: pass
+    return _cache['ms']
 def call(ask,pace=6):
     global _model,LAST_ERR
     import time
-    if _key():   # free option: Google Gemini
-        for attempt in range(5):
-            m=_model or os.getenv('GEMINI_MODEL') or 'gemini-2.5-flash'
+    if _key():   # free option: Google Gemini. Tries several models: free quota differs per model.
+        now=time.time();order=[]
+        for m in (_model,os.getenv('GEMINI_MODEL')):
+            if m and m not in order and _bad.get(m,0)<now: order.append(m)
+        order+=[m for m in ranked(_models()) if m not in order and _bad.get(m,0)<now]
+        if not order: order=['gemini-2.5-flash']
+        errs=[]
+        for m in order[:7]:
             q=urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={_key()}",json.dumps({'contents':[{'parts':[{'text':ask}]}],'generationConfig':{'responseMimeType':'application/json','maxOutputTokens':8192}}).encode(),{'content-type':'application/json'})
             try:
                 j=json.load(urllib.request.urlopen(q,timeout=90))
                 try: txt=j['candidates'][0]['content']['parts'][0]['text']
-                except (KeyError,IndexError): LAST_ERR='Gemini returned no text: '+json.dumps(j)[:300];raise RuntimeError(LAST_ERR)
+                except (KeyError,IndexError): errs.append(f'{m}: no text returned');_bad[m]=now+600;continue
                 _model=m;LAST_ERR='';time.sleep(pace);return txt
             except urllib.error.HTTPError as e:
-                body=e.read().decode('utf8','ignore')[:300].replace('\n',' ');LAST_ERR=f'Gemini HTTP {e.code} (model {m}): {body}'
-                if e.code==429: time.sleep(30);continue
-                if e.code in(400,404) and attempt<3:   # model name may be outdated: ask Google which models this key can use
-                    try:
-                        nm=pick(list_models())
-                        if nm and nm!=m: _model=nm;continue
-                    except Exception as e2: LAST_ERR+=f' | model list failed: {e2!r}'[:200]
-                print('TRANSLATE ERROR',LAST_ERR,flush=True);raise RuntimeError(LAST_ERR)
-        raise RuntimeError(LAST_ERR or 'rate limit')
+                body=e.read().decode('utf8','ignore')[:200].replace('\n',' ');errs.append(f'{m}: HTTP {e.code} {body}')
+                if e.code==400 and 'API key' in body: break          # the key itself is wrong: no model will work
+                if e.code in(429,404,400): _bad[m]=now+(900 if e.code==429 else 3600);continue   # no quota / unknown model: try the next one
+                break
+        LAST_ERR=' || '.join(errs)[:700];print('TRANSLATE ERROR',LAST_ERR,flush=True);raise RuntimeError(LAST_ERR)
     q=urllib.request.Request('https://api.anthropic.com/v1/messages',json.dumps({'model':os.getenv('TRANSLATE_MODEL','claude-haiku-5-5'),'max_tokens':3000,'messages':[{'role':'user','content':ask}]}).encode(),
       {'x-api-key':os.environ['ANTHROPIC_API_KEY'],'anthropic-version':'2023-06-01','content-type':'application/json'})
     try: return ''.join(b.get('text','') for b in json.load(urllib.request.urlopen(q,timeout=90))['content'])
